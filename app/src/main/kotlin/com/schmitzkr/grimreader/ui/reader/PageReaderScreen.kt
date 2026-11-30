@@ -158,9 +158,10 @@ class PageReaderViewModel @Inject constructor(
     private suspend fun load() {
         state.update { it.copy(loading = true, error = null) }
         runCatching {
-            // A downloaded copy is used when there is one; the book itself opens from its record offline.
+            downloads.awaitReady()
+            // A downloaded copy opens straight from disk without waiting on the server.
             val local = downloads.record(bookId)?.takeIf { it.kind == format.bookType }
-            val book = runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
+            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
             bookFileId = book.fileIdFor(format)
             val rtl = if (format == PageFormat.CBX) settings.comicRtl(bookId) else false
             val night = settings.readerNight()
@@ -177,7 +178,7 @@ class PageReaderViewModel @Inject constructor(
                 PageFormat.PDF -> PageSource.Pdf(openPdf(book, local?.let { downloads.localBookFile(bookId) }))
             }
             if (format == PageFormat.PDF) pageNumbers = (1..source.count).toList()
-            val progress = runCatching { books.pageProgress(bookId, format) }.getOrNull()
+            val progress = runCatching { books.pageProgress(bookId, format, preferLocal = local != null) }.getOrNull()
             val initial = when (format) {
                 PageFormat.CBX -> progress?.let { pageNumbers.indexOf(it.page).takeIf { i -> i >= 0 } } ?: 0
                 PageFormat.PDF -> ((progress?.page ?: 1) - 1).coerceIn(0, (source.count - 1).coerceAtLeast(0))

@@ -163,6 +163,7 @@ private fun MainShell(vm: RootViewModel) {
                     onOpenAuthor = { nav.navigate(Routes.author(it)) },
                     onOpenShelf = { nav.navigate(Routes.shelf(it)) },
                     onOpenMagicShelf = { nav.navigate(Routes.magicShelf(it)) },
+                    onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
                 )
             }
             composable(Routes.SEARCH) {
@@ -209,6 +210,7 @@ private fun MainShell(vm: RootViewModel) {
                     onOpenLibrary = { nav.navigate(Routes.library(it)) },
                     onOpenBook = { nav.navigate(Routes.book(it)) },
                     onOpenSearch = { nav.navigate(Routes.SEARCH) },
+                    onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
                 )
             }
             composable(Routes.SETTINGS) {

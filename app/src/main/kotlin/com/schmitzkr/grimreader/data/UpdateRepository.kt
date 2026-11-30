@@ -57,6 +57,7 @@ sealed interface UpdateState {
 class UpdateRepository @Inject constructor(
     private val context: Context,
     private val settings: Settings,
+    private val network: NetworkMonitor,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient.Builder()
@@ -79,6 +80,7 @@ class UpdateRepository @Inject constructor(
     private val isDevBuild: Boolean get() = installedVersion.startsWith("0.0.0")
 
     suspend fun checkIfDue() {
+        if (!network.isOnline.value) return
         val last = settings.lastUpdateCheck()
         if (last != null && Duration.between(last, Instant.now()) < Duration.ofHours(6)) return
         check()

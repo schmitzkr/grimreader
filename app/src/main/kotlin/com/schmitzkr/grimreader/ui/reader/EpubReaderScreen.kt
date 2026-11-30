@@ -109,6 +109,7 @@ import com.schmitzkr.grimreader.core.model.Bookmark
 import com.schmitzkr.grimreader.core.model.EpubProgress
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.data.SessionKind
 import com.schmitzkr.grimreader.data.SessionRepository
 import com.schmitzkr.grimreader.data.Settings
@@ -176,6 +177,7 @@ class EpubReaderViewModel @Inject constructor(
     val volumeKeys: VolumeKeyPager,
     private val sessions: SessionRepository,
     private val downloads: DownloadManager,
+    private val network: NetworkMonitor,
     private val context: Context,
 ) : ViewModel() {
     val state = MutableStateFlow(EpubUiState())
@@ -202,9 +204,10 @@ class EpubReaderViewModel @Inject constructor(
     private suspend fun load(defaultTheme: String) {
         state.update { it.copy(loading = true, error = null) }
         runCatching {
-            // A downloaded copy is used whenever it is the file asked for; the book itself opens from its record offline.
+            downloads.awaitReady()
+            // A downloaded copy opens straight from disk without waiting on the server.
             val local = downloads.record(bookId)?.takeIf { (it.kind == "EPUB" || it.kind == "FB2") && (requestedFileId == null || requestedFileId == it.fileId) }
-            val book = runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
+            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
             val chosen = requestedFileId?.let { id -> book.files.firstOrNull { it.id == id } }
             bookFileId = chosen?.id ?: local?.fileId ?: book.ebookFileId
             val isFb2 = local?.kind == "FB2" ||
@@ -243,7 +246,7 @@ class EpubReaderViewModel @Inject constructor(
                     "$ORIGIN/books/${epub.name}"
                 }
             }
-            val progress = runCatching { books.epubProgress(bookId) }.getOrNull()
+            val progress = runCatching { books.epubProgress(bookId, preferLocal = local != null) }.getOrNull()
             val theme = settings.epubTheme() ?: defaultTheme
             val font = settings.epubFontPct()
             val family = settings.epubFont()
@@ -261,7 +264,7 @@ class EpubReaderViewModel @Inject constructor(
                     theme = theme, fontPct = font, font = family, linePct = line,
                 )
             }
-            loadBookmarks()
+            if (network.isOnline.value) loadBookmarks()
         }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
     }
 

@@ -6,21 +6,31 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -37,36 +48,46 @@ import androidx.lifecycle.viewModelScope
 import com.schmitzkr.grimreader.core.dashboard.DASHBOARD_MAX_ITEMS
 import com.schmitzkr.grimreader.core.dashboard.ScrollerKind
 import com.schmitzkr.grimreader.core.dashboard.discoverPick
-import com.schmitzkr.grimreader.core.dashboard.nextInSeries
-import com.schmitzkr.grimreader.core.dashboard.recentlyFinished
-import com.schmitzkr.grimreader.core.dashboard.seriesToContinue
-import com.schmitzkr.grimreader.data.Settings
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.first
 import com.schmitzkr.grimreader.core.dashboard.kind
+import com.schmitzkr.grimreader.core.dashboard.nextInSeries
 import com.schmitzkr.grimreader.core.dashboard.normalizeDashboard
+import com.schmitzkr.grimreader.core.dashboard.recentlyFinished
 import com.schmitzkr.grimreader.core.dashboard.scrollerTitle
+import com.schmitzkr.grimreader.core.dashboard.seriesToContinue
 import com.schmitzkr.grimreader.core.dashboard.sortBooks
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.DashboardScroller
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.BooksRepository
+import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.DownloadRecord
+import com.schmitzkr.grimreader.data.NetworkMonitor
+import com.schmitzkr.grimreader.data.Settings
 import com.schmitzkr.grimreader.data.UpdateRepository
 import com.schmitzkr.grimreader.data.UpdateState
+import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
+import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
 import com.schmitzkr.grimreader.ui.components.BookTile
-import com.schmitzkr.grimreader.ui.components.ErrorState
+import com.schmitzkr.grimreader.ui.components.EmptyState
+import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.components.UpdateBanner
-import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
-import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalTime
@@ -82,7 +103,12 @@ data class HomeRow(
 
 sealed interface HomeUiState {
     data object Loading : HomeUiState
-    data class Error(val message: String) : HomeUiState
+    /** Server unreachable or device offline: shows downloaded books on this device with a compact banner. */
+    data class Offline(
+        val message: String,
+        val connecting: Boolean = false,
+        val refreshing: Boolean = false,
+    ) : HomeUiState
     data class Ready(val rows: List<HomeRow>, val refreshing: Boolean = false) : HomeUiState
 }
 
@@ -90,44 +116,119 @@ sealed interface HomeUiState {
 class HomeViewModel @Inject constructor(
     private val books: BooksRepository,
     private val settings: Settings,
-    auth: AuthRepository,
+    private val auth: AuthRepository,
     val updates: UpdateRepository,
+    private val downloads: DownloadManager,
+    private val network: NetworkMonitor,
 ) : ViewModel() {
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
     val user = auth.currentUser
 
+    private val _downloadedBooks = MutableStateFlow<List<Book>>(emptyList())
+    val downloadedBooks: StateFlow<List<Book>> = _downloadedBooks.asStateFlow()
+
+    val downloadedIds: StateFlow<Set<Long>> = downloads.state
+        .map { m -> m.filterValues { it.isDone }.keys }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), downloads.downloadedIds())
+
+    private var loadJob: Job? = null
+
     init {
+        viewModelScope.launch {
+            downloads.records.collect { records -> refreshLocalBooks(records) }
+        }
         load()
-        viewModelScope.launch { books.progressChanged.collect { load(quiet = true) } }
+        viewModelScope.launch {
+            books.progressChanged.collect {
+                refreshLocalBooks(downloads.records.value)
+                if (_state.value is HomeUiState.Ready && network.isOnline.value) load(quiet = true)
+            }
+        }
+        viewModelScope.launch {
+            network.networkChanged.collect {
+                if (_state.value is HomeUiState.Offline) load(explicitRetry = true)
+            }
+        }
     }
 
-    fun coverUrl(book: Book) = books.coverUrl(book)
-    fun fallbackCoverUrl(book: Book) = if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+    fun coverUrl(book: Book) = downloads.localCoverUri(book.id) ?: books.coverUrl(book)
+    fun fallbackCoverUrl(book: Book) =
+        if (downloads.localCoverUri(book.id) != null) null
+        else if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+
+    fun retry() = load(explicitRetry = true)
+
+    private suspend fun refreshLocalBooks(records: Map<Long, DownloadRecord>) {
+        val list = records.values
+            .sortedByDescending { it.downloadedAt }
+            .map { rec ->
+                val pct = books.localProgressPercentage(rec.book.id)
+                if (pct != null) rec.book.copy(readProgress = pct) else rec.book
+            }
+        _downloadedBooks.value = list
+    }
 
     /** One row per enabled scroller in the server's layout, loaded in parallel. */
-    fun load(quiet: Boolean = false) {
-        viewModelScope.launch {
+    fun load(quiet: Boolean = false, explicitRetry: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            if (explicitRetry) books.resetBackoff()
+            downloads.awaitReady()
+            refreshLocalBooks(downloads.records.value)
             val current = _state.value
-            if (current is HomeUiState.Ready) _state.value = current.copy(refreshing = !quiet)
-            else if (!quiet) _state.value = HomeUiState.Loading
-            runCatching {
-                val scrollers = normalizeDashboard(books.dashboardConfig())
+            if (!network.isOnline.value) {
+                if (current is HomeUiState.Ready) {
+                    _state.value = current.copy(refreshing = false)
+                } else {
+                    _state.value = HomeUiState.Offline("No internet connection.")
+                }
+                return@launch
+            }
+            when {
+                current is HomeUiState.Ready -> _state.value = current.copy(refreshing = !quiet)
+                current is HomeUiState.Offline -> _state.value = current.copy(connecting = true, refreshing = !quiet)
+                !quiet -> _state.value = HomeUiState.Loading
+            }
+            // If the server doesn't answer quickly and books are already downloaded on disk,
+            // surface "On this device" right away while the connection attempt finishes.
+            val fallbackTimer = if (_state.value == HomeUiState.Loading && _downloadedBooks.value.isNotEmpty()) {
+                launch {
+                    delay(OFFLINE_FALLBACK_DELAY_MS)
+                    if (_state.value == HomeUiState.Loading) {
+                        _state.value = HomeUiState.Offline("Connecting to server…", connecting = true)
+                    }
+                }
+            } else null
+            try {
+                val config = auth.currentUser.value?.userSettings?.dashboardConfig ?: books.dashboardConfig()
+                val scrollers = normalizeDashboard(config)
                 val results = coroutineScope {
                     scrollers.map { s -> async { loadRow(s) } }.map { it.await() }
                 }.filterNotNull()
                 // Every server row failing means we are offline or the server is down, not
-                // that the library is empty: surface the error (and Retry) instead of rows
-                // of "Nothing here yet.". A previous Ready state is kept by onFailure.
+                // that the library is empty: surface the offline view instead of rows of
+                // "Nothing here yet.". A previous Ready state is kept on failure.
                 if (results.isNotEmpty() && results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
                 val serverRows = results.mapNotNull { it.getOrNull() }
-                (serverRows + appRows()).filter { !(it.kind.hidesWhenEmpty && it.books.isEmpty()) }
-            }.onSuccess { _state.value = HomeUiState.Ready(it) }
-                .onFailure {
-                    if (current !is HomeUiState.Ready) _state.value = HomeUiState.Error(friendlyError(it))
-                    else _state.update { s -> if (s is HomeUiState.Ready) s.copy(refreshing = false) else s }
+                val rows = (serverRows + appRows()).filter { !(it.kind.hidesWhenEmpty && it.books.isEmpty()) }
+                _state.value = HomeUiState.Ready(rows)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (current is HomeUiState.Ready) {
+                    _state.update { s -> if (s is HomeUiState.Ready) s.copy(refreshing = false) else s }
+                } else {
+                    _state.value = HomeUiState.Offline(friendlyError(e), connecting = false, refreshing = false)
                 }
+            } finally {
+                fallbackTimer?.cancel()
+            }
         }
+    }
+
+    companion object {
+        private const val OFFLINE_FALLBACK_DELAY_MS = 1_500L
     }
 
     /**
@@ -193,35 +294,63 @@ fun HomeScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
     val update by vm.updates.state.collectAsStateWithLifecycle()
+    val downloadedBooks by vm.downloadedBooks.collectAsStateWithLifecycle()
+    val downloadedIds by vm.downloadedIds.collectAsStateWithLifecycle()
     var laterVersion by rememberSaveable { mutableStateOf<String?>(null) }
     val wide = rememberWindowWidth() == WindowWidth.EXPANDED
 
     when (val s = state) {
         HomeUiState.Loading -> LoadingState()
-        is HomeUiState.Error -> ErrorState(s.message, onRetry = { vm.load() })
-        is HomeUiState.Ready -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.load() }) {
+        is HomeUiState.Offline -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.retry() }) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = if (wide) 144.dp else 120.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 160.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    HomeHeader(displayName = user?.displayName, onOpenSearch = null, horizontalPadding = false)
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    OfflineBanner(
+                        message = s.message,
+                        connecting = s.connecting,
+                        onRetry = { vm.retry() },
+                    )
+                }
+                if (downloadedBooks.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyState(
+                            "No books on this device yet. Download a book while connected to read or listen offline.",
+                            icon = Icons.Outlined.CloudDownload,
+                            art = true,
+                            modifier = Modifier.padding(top = 24.dp),
+                        )
+                    }
+                } else {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SectionLabel("On this device", Modifier.padding(0.dp))
+                    }
+                    items(downloadedBooks, key = { it.id }) { book ->
+                        BookTile(
+                            book = book,
+                            coverUrl = vm.coverUrl(book),
+                            onClick = { onOpenBook(book.id) },
+                            fallbackUrl = vm.fallbackCoverUrl(book),
+                            downloaded = true,
+                        )
+                    }
+                }
+            }
+        }
+        is HomeUiState.Ready -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.retry() }) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 160.dp),
             ) {
                 item {
-                    Row(
-                        Modifier.statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                greeting().uppercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                user?.displayName?.let { "Hello, $it" } ?: "Home",
-                                style = MaterialTheme.typography.headlineMedium,
-                            )
-                        }
-                        IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, "Search") }
-                    }
+                    HomeHeader(displayName = user?.displayName, onOpenSearch = onOpenSearch, horizontalPadding = true)
                 }
                 item {
                     // "Later" only hides the card until the next launch; the Settings badge stays.
@@ -278,12 +407,92 @@ fun HomeScreen(
                                         if (book.isAudiobook) (if (wide) 160.dp else 132.dp) else (if (wide) 136.dp else 112.dp),
                                     ),
                                     fallbackUrl = vm.fallbackCoverUrl(book),
+                                    downloaded = book.id in downloadedIds,
                                 )
                             }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    displayName: String?,
+    onOpenSearch: (() -> Unit)?,
+    horizontalPadding: Boolean,
+) {
+    Row(
+        Modifier
+            .statusBarsPadding()
+            .padding(
+                start = if (horizontalPadding) 16.dp else 0.dp,
+                end = if (horizontalPadding) 4.dp else 0.dp,
+                top = 12.dp,
+                bottom = 8.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                greeting().uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                displayName?.let { "Hello, $it" } ?: "Home",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+        }
+        if (onOpenSearch != null) {
+            IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, "Search") }
+        }
+    }
+}
+
+@Composable
+private fun OfflineBanner(
+    message: String,
+    connecting: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GrimCard(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (connecting) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    Icons.Rounded.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (connecting) "Connecting to server…" else "Offline",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                if (!connecting) {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (!connecting) {
+                TextButton(onClick = onRetry) { Text("Retry") }
             }
         }
     }

@@ -249,11 +249,12 @@ class PlaybackService : MediaLibraryService() {
         /** IO: the previous book's position goes out, then the new one's items and start position come back. */
         private suspend fun resolveBook(bookId: Long): MediaItemsWithStartPosition {
             saveProgress(sessionEnded = true)
+            downloads.awaitReady()
             // A downloaded book plays from disk with no network at all.
             val local = downloads.record(bookId)
             val book = local?.book ?: books.book(bookId)
             val info = local?.info ?: books.audiobookInfo(bookId)
-            val progress = runCatching { books.audiobookProgress(bookId) }
+            val progress = runCatching { books.audiobookProgress(bookId, preferLocal = local != null) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
             fun fileUrl(file: java.io.File?): String? = file?.let { Uri.fromFile(it).toString() }

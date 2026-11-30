@@ -1,6 +1,8 @@
 package com.schmitzkr.grimreader.ui.downloads
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,9 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -31,11 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.schmitzkr.grimreader.data.DownloadManager
 import com.schmitzkr.grimreader.data.DownloadState
 import com.schmitzkr.grimreader.data.DownloadStatus
@@ -75,7 +82,8 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenBook: (Long) -> Unit, vm: Download
             ) {
                 items(entries, key = { it.bookId }) { entry ->
                     DownloadRow(
-                        entry,
+                        entry = entry,
+                        coverUri = if (entry.isDone) vm.downloads.localCoverUri(entry.bookId) else null,
                         onOpen = { onOpenBook(entry.bookId) },
                         onCancel = { vm.downloads.cancel(entry.bookId) },
                         onRemove = { vm.downloads.remove(entry.bookId) },
@@ -89,14 +97,37 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenBook: (Long) -> Unit, vm: Download
 }
 
 @Composable
-private fun DownloadRow(entry: DownloadState, onOpen: () -> Unit, onCancel: () -> Unit, onRemove: () -> Unit, onRetry: () -> Unit) {
+private fun DownloadRow(
+    entry: DownloadState,
+    coverUri: String?,
+    onOpen: () -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onRetry: () -> Unit,
+) {
     var confirmRemove by remember { mutableStateOf(false) }
     if (confirmRemove) {
         RemoveDownloadDialog(entry.bytes, onConfirm = { confirmRemove = false; onRemove() }, onDismiss = { confirmRemove = false })
     }
     GrimCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.clickable(onClick = onOpen).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
+        Column(Modifier.clickable(onClick = onOpen).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (coverUri != null) {
+                    Box(
+                        Modifier
+                            .size(width = 40.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    ) {
+                        AsyncImage(
+                            model = coverUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(entry.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(

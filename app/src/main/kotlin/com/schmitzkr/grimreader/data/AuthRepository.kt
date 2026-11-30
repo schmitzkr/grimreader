@@ -45,6 +45,7 @@ class AuthRepository @Inject constructor(
     private val sessionStore: PersistedSessionStore,
     private val clients: ClientHolder,
     private val oidc: OidcFlow,
+    private val network: NetworkMonitor,
     // Lazy: these three watch [currentUser], so the edge back to them cannot
     // be resolved while this repository is being built.
     private val progress: Lazy<ProgressStore>,
@@ -72,6 +73,14 @@ class AuthRepository @Inject constructor(
             }
         }
         scope.launch {
+            network.networkChanged.collect {
+                clients.client.value?.resetBackoff()
+                if (_state.value == AppState.SignedIn && _currentUser.value == null) {
+                    refreshCurrentUser()
+                }
+            }
+        }
+        scope.launch {
             sessionStore.warm()
             val url = settings.serverUrlNow()
             if (url == null) {
@@ -79,7 +88,7 @@ class AuthRepository @Inject constructor(
             } else {
                 clients.configure(url)
                 _state.value = if (sessionStore.isSignedIn) AppState.SignedIn else AppState.SignedOut()
-                if (sessionStore.isSignedIn) refreshCurrentUser()
+                if (sessionStore.isSignedIn && network.isOnline.value) refreshCurrentUser()
             }
         }
     }
@@ -162,6 +171,7 @@ class AuthRepository @Inject constructor(
 
     /** Keeps the last known user when the fetch fails; sign-out and expiry are what clear it. */
     suspend fun refreshCurrentUser() {
+        if (!network.isOnline.value) return
         val fetched = try {
             client().api.currentUser()
         } catch (e: CancellationException) {

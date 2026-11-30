@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.schmitzkr.grimreader.core.api.LocalProgress
 import com.schmitzkr.grimreader.core.api.SaveOutcome
+import com.schmitzkr.grimreader.core.api.parseProgressPercentage
 import com.schmitzkr.grimreader.core.api.progressKey
 import com.schmitzkr.grimreader.core.api.saveOutcome
 import kotlinx.coroutines.CancellationException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -37,6 +39,7 @@ class ProgressStore @Inject constructor(
     private val context: Context,
     private val clients: ClientHolder,
     private val auth: AuthRepository,
+    private val network: NetworkMonitor,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
@@ -49,9 +52,18 @@ class ProgressStore @Inject constructor(
     /** Called once from the Application. */
     fun start() {
         scope.launch { auth.currentUser.filterNotNull().collect { retryPending() } }
+        scope.launch { network.networkChanged.collect { if (auth.state.value is AppState.SignedIn) retryPending() } }
     }
 
     suspend fun get(kind: String, bookId: Long): LocalProgress? = lock.withLock { entries()[progressKey(kind, bookId)] }
+
+    /** The newest locally saved 0–100 percentage for [bookId] across all kinds, or null if none. */
+    suspend fun percentageFor(bookId: Long): Double? {
+        val newest = lock.withLock {
+            entries().values.filter { it.bookId == bookId }.maxByOrNull { it.updatedAt }
+        } ?: return null
+        return parseProgressPercentage(newest.kind, newest.body, json)
+    }
 
     suspend fun put(kind: String, bookId: Long, body: JsonObject, pending: Boolean) = lock.withLock {
         // A reader or the player closing after a sign-out still saves once;
@@ -92,7 +104,7 @@ class ProgressStore @Inject constructor(
 
     /** Pushes every pending save; the ones the server could not answer stay pending. */
     suspend fun retryPending() {
-        if (!clients.isConfigured) return
+        if (!clients.isConfigured || !network.isOnline.value) return
         if (!syncLock.tryLock()) return
         try {
             val pending = lock.withLock { entries().values.filter { it.pending } }
@@ -105,19 +117,31 @@ class ProgressStore @Inject constructor(
     }
 
     fun retryPendingLater() {
+        if (!network.isOnline.value) return
         scope.launch { retryPending() }
     }
 
     /**
-     * Local first: the body is stored pending, sent, and settled once the
-     * server answers. Returns whether the server took it.
+     * Local first: the body is stored pending on disk immediately, then pushed
+     * on the store's own IO scope. While online, awaits the push briefly so a
+     * fast server sees the update before the caller refreshes other screens;
+     * when offline or unreachable, returns promptly while the pending copy
+     * stays safely queued for retry.
      */
     suspend fun save(kind: String, bookId: Long, body: JsonObject): Boolean {
         put(kind, bookId, body, pending = true)
-        val outcome = push(bookId, body)
-        if (outcome != SaveOutcome.RETRY) settle(kind, bookId, body)
-        if (outcome == SaveOutcome.ACCEPTED) retryPendingLater()
-        return outcome == SaveOutcome.ACCEPTED
+        if (!network.isOnline.value) return false
+        var accepted = false
+        val job = scope.launch {
+            val outcome = push(bookId, body)
+            if (outcome != SaveOutcome.RETRY) settle(kind, bookId, body)
+            if (outcome == SaveOutcome.ACCEPTED) {
+                accepted = true
+                retryPendingLater()
+            }
+        }
+        withTimeoutOrNull(SAVE_PUSH_WAIT_MS) { job.join() }
+        return accepted
     }
 
     /**
@@ -155,5 +179,6 @@ class ProgressStore @Inject constructor(
 
     companion object {
         private const val TAG = "ProgressStore"
+        private const val SAVE_PUSH_WAIT_MS = 1_500L
     }
 }

@@ -70,6 +70,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.ui.sendErrorMessage
 import com.schmitzkr.grimreader.data.DownloadStatus
 import com.schmitzkr.grimreader.ui.formatBytes
@@ -105,6 +106,7 @@ class BookDetailViewModel @Inject constructor(
     val downloads: DownloadManager,
     private val context: Context,
     private val auth: AuthRepository,
+    private val network: NetworkMonitor,
     savedState: SavedStateHandle,
 ) : ViewModel() {
     val user = auth.currentUser
@@ -184,17 +186,36 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch { books.progressChanged.collect { if (it == bookId) load(quiet = true) } }
     }
 
-    fun coverUrl(book: Book) = books.coverUrl(book)
-    fun fallbackCoverUrl(book: Book) = if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+    fun coverUrl(book: Book) = downloads.localCoverUri(book.id) ?: books.coverUrl(book)
+    fun fallbackCoverUrl(book: Book) =
+        if (downloads.localCoverUri(book.id) != null) null
+        else if (book.isAudiobook) books.fallbackCoverUrl(book) else null
 
     fun load(quiet: Boolean = false) {
         // The Send button hangs on the user's permissions; a missed or stale fetch is retried with each page load.
-        if (!quiet) viewModelScope.launch { auth.refreshCurrentUser() }
+        if (!quiet && network.isOnline.value) viewModelScope.launch { auth.refreshCurrentUser() }
         viewModelScope.launch {
+            downloads.awaitReady()
+            val local = downloads.record(bookId)?.book
+            if (local != null) {
+                // Show downloaded books immediately from disk; never stall on the server first.
+                val localPct = books.localProgressPercentage(bookId)
+                state.value = BookUiState.Ready(
+                    if (localPct != null) local.copy(readProgress = localPct) else local,
+                )
+                if (!network.isOnline.value) return@launch
+                runCatching { books.book(bookId) }
+                    .onSuccess { fresh ->
+                        val merged = books.localProgressPercentage(bookId)
+                            ?.takeIf { fresh.readProgress == null }
+                            ?.let { fresh.copy(readProgress = it) }
+                            ?: fresh
+                        state.value = BookUiState.Ready(merged)
+                    }
+                return@launch
+            }
             if (!quiet) state.value = BookUiState.Loading
             runCatching { books.book(bookId) }
-                // Offline, a downloaded book still opens from its record.
-                .recoverCatching { e -> downloads.record(bookId)?.book ?: throw e }
                 .onSuccess { state.value = BookUiState.Ready(it) }
                 .onFailure { if (!quiet) state.value = BookUiState.Error(friendlyError(it)) }
         }

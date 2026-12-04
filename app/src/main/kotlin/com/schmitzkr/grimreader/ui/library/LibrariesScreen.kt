@@ -40,12 +40,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.schmitzkr.grimreader.core.model.Library
 import com.schmitzkr.grimreader.data.BooksRepository
+import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -56,24 +61,44 @@ sealed interface LibrariesUiState {
 }
 
 @HiltViewModel
-class LibrariesViewModel @Inject constructor(private val books: BooksRepository) : ViewModel() {
+class LibrariesViewModel @Inject constructor(
+    private val books: BooksRepository,
+    downloads: DownloadManager,
+    private val network: NetworkMonitor,
+) : ViewModel() {
     val state = MutableStateFlow<LibrariesUiState>(LibrariesUiState.Loading)
+    val hasDownloads = downloads.state
+        .map { m -> m.values.any { it.isDone } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), downloads.downloadedIds().isNotEmpty())
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch {
+            network.networkChanged.collect {
+                if (state.value is LibrariesUiState.Error) load(explicitRetry = true)
+            }
+        }
+    }
 
     /** Pull-to-refresh: keep the list on screen and reload it in place. */
     fun refresh() {
-        val current = state.value as? LibrariesUiState.Ready ?: return load()
+        val current = state.value as? LibrariesUiState.Ready ?: return load(explicitRetry = true)
         state.value = current.copy(refreshing = true)
         viewModelScope.launch {
+            books.resetBackoff()
             runCatching { books.librariesWithCounts() }
                 .onSuccess { state.value = LibrariesUiState.Ready(it) }
                 .onFailure { state.value = current.copy(refreshing = false) }
         }
     }
 
-    fun load() {
+    fun load(explicitRetry: Boolean = false) {
         viewModelScope.launch {
+            if (explicitRetry) books.resetBackoff()
+            if (!network.isOnline.value) {
+                state.value = LibrariesUiState.Error("No internet connection.")
+                return@launch
+            }
             state.value = LibrariesUiState.Loading
             runCatching { books.librariesWithCounts() }
                 .onSuccess { state.value = LibrariesUiState.Ready(it) }
@@ -92,13 +117,20 @@ fun LibrariesScreen(
     onOpenLibrary: (Long) -> Unit,
     onOpenBook: (Long) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
     vm: LibrariesViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val hasDownloads by vm.hasDownloads.collectAsStateWithLifecycle()
     val twoPane = rememberWindowWidth() != WindowWidth.COMPACT
     when (val s = state) {
         LibrariesUiState.Loading -> LoadingState()
-        is LibrariesUiState.Error -> ErrorState(s.message, onRetry = vm::load)
+        is LibrariesUiState.Error -> ErrorState(
+            s.message,
+            onRetry = { vm.load(explicitRetry = true) },
+            secondaryLabel = if (hasDownloads) "View downloads" else null,
+            onSecondary = if (hasDownloads) onOpenDownloads else null,
+        )
         is LibrariesUiState.Ready -> {
             val single = s.libraries.singleOrNull()
             if (single == null && twoPane && s.libraries.isNotEmpty()) {

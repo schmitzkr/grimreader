@@ -18,6 +18,8 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** When a 401 is a real expiry and when it is not. */
 class SessionExpiryTest {
@@ -101,5 +103,70 @@ class SessionExpiryTest {
         assertThrows(IOException::class.java) {
             runBlocking { client.fetchBytes(server.url("/api/v1/media/book/1/cover").toString()) }
         }
+    }
+
+    @Test
+    fun `proactive refresh failure cools down and fails fast without expiring the session`() {
+        val nowNanos = 0L
+        val deadServer = MockWebServer()
+        deadServer.start()
+        val deadUrl = deadServer.url("/").toString()
+        deadServer.shutdown()
+
+        val expired = Session("old", "refresh", expiresAt = Instant.now().minusSeconds(300))
+        val store = MemoryStore(expired)
+        val c = GrimmoryClient(
+            serverUrl = deadUrl,
+            store = store,
+            events = events,
+            clockNanos = { nowNanos },
+            refreshCooldownNanos = TimeUnit.SECONDS.toNanos(10),
+        )
+        assertThrows(IOException::class.java) {
+            c.okHttp.newCall(Request.Builder().url("${deadUrl}api/v1/books").build()).execute()
+        }
+        assertFalse(events.expired.value)
+        assertEquals("old", store.current()?.accessToken)
+
+        // A second call during cooldown fails immediately without hanging on refresh again.
+        assertThrows(IOException::class.java) {
+            c.okHttp.newCall(Request.Builder().url("${deadUrl}api/v1/books").build()).execute()
+        }
+        assertFalse(events.expired.value)
+        assertEquals("old", store.current()?.accessToken)
+    }
+
+    @Test
+    fun `resetBackoff allows proactive refresh immediately after a prior failure`() {
+        val nowNanos = 0L
+        val expired = Session("old", "refresh", expiresAt = Instant.now().minusSeconds(300))
+        val store = MemoryStore(expired)
+        val c = GrimmoryClient(
+            serverUrl = server.url("/").toString(),
+            store = store,
+            events = events,
+            clockNanos = { nowNanos },
+            refreshCooldownNanos = TimeUnit.SECONDS.toNanos(30),
+        )
+        // First proactive refresh returns 503 (sets cooldown), request itself returns 503.
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setResponseCode(503))
+        c.get("/api/v1/books").close()
+        assertEquals(2, server.requestCount)
+
+        // Second call during cooldown skips proactive refresh and goes straight to the endpoint.
+        server.enqueue(MockResponse().setResponseCode(503))
+        c.get("/api/v1/books").close()
+        assertEquals(3, server.requestCount)
+
+        // Reset backoff (as an explicit retry or network change does): next call refreshes immediately.
+        c.resetBackoff()
+        server.enqueue(MockResponse().setBody("""{"accessToken":"fresh","refreshToken":"refresh2","expires":7200}"""))
+        server.enqueue(MockResponse().setBody("[]"))
+        val ok = c.get("/api/v1/books")
+        assertEquals(200, ok.code)
+        ok.close()
+        assertEquals("fresh", store.current()?.accessToken)
+        assertEquals(5, server.requestCount)
     }
 }

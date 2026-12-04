@@ -55,6 +55,8 @@ import com.schmitzkr.grimreader.core.model.MagicShelf
 import com.schmitzkr.grimreader.core.model.Series
 import com.schmitzkr.grimreader.core.model.Shelf
 import com.schmitzkr.grimreader.data.BooksRepository
+import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.ui.components.BookGrid
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.ErrorState
@@ -65,6 +67,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -83,23 +88,42 @@ data class BrowseData(
 )
 
 @HiltViewModel
-class BrowseViewModel @Inject constructor(private val books: BooksRepository) : ViewModel() {
+class BrowseViewModel @Inject constructor(
+    private val books: BooksRepository,
+    downloads: DownloadManager,
+    private val network: NetworkMonitor,
+) : ViewModel() {
     val state = MutableStateFlow<Loaded<BrowseData>>(Loaded.Loading)
+    val hasDownloads = downloads.state
+        .map { m -> m.values.any { it.isDone } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), downloads.downloadedIds().isNotEmpty())
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch {
+            network.networkChanged.collect {
+                if (state.value is Loaded.Error) load(explicitRetry = true)
+            }
+        }
+    }
 
     fun coverUrl(bookId: Long, audiobook: Boolean) = books.coverUrl(bookId, audiobook)
     fun photoUrl(author: Author) = books.authorPhotoUrl(author.id)
 
     /** Pull-to-refresh: keep the lists on screen and reload them in place. */
     fun refresh() {
-        val current = state.value as? Loaded.Ready ?: return load()
+        val current = state.value as? Loaded.Ready ?: return load(explicitRetry = true)
         state.value = current.copy(refreshing = true)
-        load(keepCurrent = current)
+        load(keepCurrent = current, explicitRetry = true)
     }
 
-    fun load(keepCurrent: Loaded.Ready<BrowseData>? = null) {
+    fun load(keepCurrent: Loaded.Ready<BrowseData>? = null, explicitRetry: Boolean = false) {
         viewModelScope.launch {
+            if (explicitRetry) books.resetBackoff()
+            if (!network.isOnline.value && keepCurrent == null) {
+                state.value = Loaded.Error("No internet connection.")
+                return@launch
+            }
             if (keepCurrent == null) state.value = Loaded.Loading
             runCatching {
                 coroutineScope {
@@ -125,9 +149,11 @@ fun BrowseScreen(
     onOpenAuthor: (Long) -> Unit,
     onOpenShelf: (Long) -> Unit,
     onOpenMagicShelf: (Long) -> Unit,
+    onOpenDownloads: () -> Unit = {},
     vm: BrowseViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val hasDownloads by vm.hasDownloads.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -147,7 +173,12 @@ fun BrowseScreen(
         }
         when (val s = state) {
             Loaded.Loading -> LoadingState()
-            is Loaded.Error -> ErrorState(s.message, onRetry = { vm.load() })
+            is Loaded.Error -> ErrorState(
+                s.message,
+                onRetry = { vm.load(explicitRetry = true) },
+                secondaryLabel = if (hasDownloads) "View downloads" else null,
+                onSecondary = if (hasDownloads) onOpenDownloads else null,
+            )
             is Loaded.Ready -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
                 when (section) {
                     0 -> SeriesList(s.value.series, vm::coverUrl, onOpenSeries)

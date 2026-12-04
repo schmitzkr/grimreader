@@ -85,6 +85,15 @@ fun parsePageProgress(body: JsonObject, format: PageFormat, json: Json): PagePro
     return runCatching { json.decodeFromJsonElement(PageProgress.serializer(), node) }.getOrNull()
 }
 
+/** Reads the 0–100 progress percentage from a stored [LocalProgress] body, whatever its kind. */
+fun parseProgressPercentage(kind: String, body: JsonObject, json: Json): Double? = when (kind) {
+    "audiobook" -> parseAudiobookProgress(body, json)?.percentage
+    "epub" -> parseEpubProgress(body, json)?.percentage
+    "cbx" -> parsePageProgress(body, PageFormat.CBX, json)?.percentage
+    "pdf" -> parsePageProgress(body, PageFormat.PDF, json)?.percentage
+    else -> null
+} ?: (body.obj("fileProgress")?.get("progressPercent") as? JsonPrimitive)?.content?.toDoubleOrNull()
+
 /**
  * The Continue Reading/Listening order: books with a recorded last-read
  * time, newest first, cut to [limit]. A book with no timestamp has never

@@ -120,7 +120,7 @@ data class LibraryUiState(
 class LibraryViewModel @Inject constructor(
     private val books: BooksRepository,
     private val settings: Settings,
-    downloads: DownloadManager,
+    private val downloads: DownloadManager,
 ) : ViewModel() {
     val downloadedIds = downloads.state
         .map { m -> m.filterValues { it.isDone }.keys }
@@ -163,8 +163,10 @@ class LibraryViewModel @Inject constructor(
         books.progressChanged.collect { load(quiet = true) }
     }
 
-    fun coverUrl(book: Book) = books.coverUrl(book)
-    fun fallbackCoverUrl(book: Book): String? = if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+    fun coverUrl(book: Book) = downloads.localCoverUri(book.id) ?: books.coverUrl(book)
+    fun fallbackCoverUrl(book: Book): String? =
+        if (downloads.localCoverUri(book.id) != null) null
+        else if (book.isAudiobook) books.fallbackCoverUrl(book) else null
 
     fun setSort(sort: LibrarySort) { state.update { it.copy(sort = sort) }; load(); rememberFilters() }
     fun setType(type: TypeFilter) { state.update { it.copy(type = type) }; load(); rememberFilters() }

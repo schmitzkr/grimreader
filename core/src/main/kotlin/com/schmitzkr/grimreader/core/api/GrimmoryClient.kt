@@ -96,6 +96,8 @@ class GrimmoryClient(
     private val store: SessionStore,
     val events: SessionEvents = SessionEvents(),
     userAgent: String = "GrimReader",
+    private val clockNanos: () -> Long = System::nanoTime,
+    private val refreshCooldownNanos: Long = DEFAULT_REFRESH_COOLDOWN_NANOS,
 ) {
     val baseUrl: String = serverUrl.trimEnd('/')
     val apiBase: String = "$baseUrl/api/v1/"
@@ -120,15 +122,17 @@ class GrimmoryClient(
     }
 
     private val refreshLock = Any()
+    private var refreshCooldownUntilNanos: Long = Long.MIN_VALUE
+    private var lastUnreachableCause: IOException? = null
 
     /** Talks to the refresh endpoint without interceptors, so a refresh cannot recurse. */
     private val bareClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
     val okHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .addInterceptor(Interceptor { chain ->
             val request = chain.request()
@@ -138,13 +142,21 @@ class GrimmoryClient(
             if (isServerOrigin(request.url) && !isAuthPath(request.url.encodedPath, apiPrefix)) {
                 var session = store.current()
                 if (session != null && session.expiresSoon()) {
-                    // Best effort: on failure the old token goes out and the
-                    // 401 path below takes over.
-                    session = refreshBlocking(session) ?: session
+                    when (val outcome = refreshBlocking(session)) {
+                        is RefreshOutcome.Refreshed -> session = outcome.session
+                        // A transport failure on refresh means the server is unreachable right now:
+                        // fail fast rather than hanging for a second full connect timeout on the
+                        // same host.
+                        is RefreshOutcome.Unreachable -> throw outcome.cause
+                        // Server answered with 5xx/429 or rejected: best effort, let the 401 path decide.
+                        RefreshOutcome.Unavailable -> {}
+                    }
                 }
                 session?.let { builder.header("Authorization", "Bearer ${it.accessToken}") }
             }
-            chain.proceed(builder.build())
+            val response = chain.proceed(builder.build())
+            if (isServerOrigin(request.url) && response.isSuccessful) clearRefreshCooldown()
+            response
         })
         .authenticator(Authenticator { _: Route?, response: Response ->
             if (!isServerOrigin(response.request.url)) return@Authenticator null
@@ -161,7 +173,7 @@ class GrimmoryClient(
             val latest = store.current()
             // Another thread already refreshed while this request was out.
             val refreshed = if (latest != null && sent != "Bearer ${latest.accessToken}") latest
-            else refreshBlocking(session)
+            else (refreshBlocking(session, allowCooldown = false) as? RefreshOutcome.Refreshed)?.session
             refreshed?.let {
                 response.request.newBuilder()
                     .header("Authorization", "Bearer ${it.accessToken}")
@@ -334,33 +346,71 @@ class GrimmoryClient(
     fun storeTokens(tokens: AuthTokens) {
         store.replace(tokens.toSession())
         events.reset()
+        clearRefreshCooldown()
     }
 
     /** Forgets the session on this device only. Deliberate, so not an expiry either. */
     fun clearSession() {
         store.replace(null)
         events.reset()
+        clearRefreshCooldown()
+    }
+
+    /** Clears any refresh-failure cooldown so an explicit retry or restored network tries immediately. */
+    fun resetBackoff() = clearRefreshCooldown()
+
+    private fun clearRefreshCooldown() = synchronized(refreshLock) {
+        refreshCooldownUntilNanos = Long.MIN_VALUE
+        lastUnreachableCause = null
     }
 
     // ── Refresh ───────────────────────────────────────────────────────────
 
+    private sealed interface RefreshOutcome {
+        data class Refreshed(val session: Session) : RefreshOutcome
+        data class Unreachable(val cause: IOException) : RefreshOutcome
+        data object Unavailable : RefreshOutcome
+    }
+
     /**
-     * Refreshes [session] and returns the new one, or null if it could not.
-     * Serialised: concurrent callers share one refresh and get its result.
+     * Refreshes [session] and returns the outcome. Serialised: concurrent
+     * callers share one refresh and get its result. After an unreachable or
+     * failed refresh, a short cooldown prevents queued concurrent requests
+     * from serially re-hitting a dead server on startup.
      */
-    private fun refreshBlocking(session: Session): Session? = synchronized(refreshLock) {
+    private fun refreshBlocking(session: Session, allowCooldown: Boolean = true): RefreshOutcome = synchronized(refreshLock) {
         val latest = store.current()
         // Someone finished a refresh while we waited for the lock.
-        if (latest != null && latest.accessToken != session.accessToken) return latest
+        if (latest != null && latest.accessToken != session.accessToken) return RefreshOutcome.Refreshed(latest)
+        if (allowCooldown && clockNanos() < refreshCooldownUntilNanos) {
+            val cause = lastUnreachableCause
+            return if (cause != null) RefreshOutcome.Unreachable(IOException("Server unreachable", cause))
+            else RefreshOutcome.Unavailable
+        }
         val call = RefreshCall(bareClient, apiBase, json, session.refreshToken)
         when (val result = call.execute()) {
-            is RefreshResult.Success -> result.tokens.toSession().also { store.replace(it) }
+            is RefreshResult.Success -> {
+                refreshCooldownUntilNanos = Long.MIN_VALUE
+                lastUnreachableCause = null
+                RefreshOutcome.Refreshed(result.tokens.toSession().also { store.replace(it) })
+            }
             RefreshResult.Rejected -> {
+                refreshCooldownUntilNanos = Long.MIN_VALUE
+                lastUnreachableCause = null
                 store.replace(null)
                 events.signalExpired()
-                null
+                RefreshOutcome.Unavailable
             }
-            RefreshResult.Unavailable -> null
+            is RefreshResult.Unreachable -> {
+                refreshCooldownUntilNanos = clockNanos() + refreshCooldownNanos
+                lastUnreachableCause = result.cause
+                RefreshOutcome.Unreachable(result.cause)
+            }
+            RefreshResult.Unavailable -> {
+                refreshCooldownUntilNanos = clockNanos() + refreshCooldownNanos
+                lastUnreachableCause = null
+                RefreshOutcome.Unavailable
+            }
         }
     }
 
@@ -373,6 +423,7 @@ class GrimmoryClient(
     companion object {
         private const val COPY_BUFFER = 64 * 1024
         private const val ERROR_BODY_LIMIT = 64L * 1024
+        private val DEFAULT_REFRESH_COOLDOWN_NANOS = TimeUnit.SECONDS.toNanos(10)
 
         /** Where [downloadToFile] writes before renaming into [target]: `<target>.part` beside it. */
         fun partFile(target: File): File = File(target.parentFile, "${target.name}.part")
@@ -391,7 +442,9 @@ internal sealed interface RefreshResult {
     data class Success(val tokens: AuthTokens) : RefreshResult
     /** 401/403: the refresh token is dead. */
     data object Rejected : RefreshResult
-    /** Anything else: try again later with the old token. */
+    /** Network/transport failure: server could not be reached. */
+    data class Unreachable(val cause: IOException) : RefreshResult
+    /** Server answered with 5xx/429 or an unreadable body: try again later with the old token. */
     data object Unavailable : RefreshResult
 }
 
@@ -419,6 +472,8 @@ internal class RefreshCall(
                     else -> RefreshResult.Unavailable
                 }
             }
+        } catch (e: IOException) {
+            RefreshResult.Unreachable(e)
         } catch (e: Exception) {
             RefreshResult.Unavailable
         }

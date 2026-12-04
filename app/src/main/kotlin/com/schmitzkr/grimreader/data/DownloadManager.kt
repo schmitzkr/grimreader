@@ -1,12 +1,14 @@
 package com.schmitzkr.grimreader.data
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.schmitzkr.grimreader.core.files.SafeFiles
 import com.schmitzkr.grimreader.core.model.AudiobookInfo
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.ui.friendlyError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -94,9 +96,24 @@ class DownloadManager @Inject constructor(
     private val _state = MutableStateFlow<Map<Long, DownloadState>>(emptyMap())
     val state: StateFlow<Map<Long, DownloadState>> = _state.asStateFlow()
 
+    private val _records = MutableStateFlow<Map<Long, DownloadRecord>>(emptyMap())
+    /** Finished downloads' metadata on disk, updated in lockstep with [state]. */
+    val records: StateFlow<Map<Long, DownloadRecord>> = _records.asStateFlow()
+
+    private val scanned = CompletableDeferred<Unit>()
+
     init {
-        scope.launch { scan() }
+        scope.launch {
+            try {
+                scan()
+            } finally {
+                scanned.complete(Unit)
+            }
+        }
     }
+
+    /** Suspends until the startup disk scan has finished; returns immediately afterwards. */
+    suspend fun awaitReady() = scanned.await()
 
     fun isDownloaded(bookId: Long): Boolean = _state.value[bookId]?.isDone == true
 
@@ -106,7 +123,7 @@ class DownloadManager @Inject constructor(
 
     fun record(bookId: Long): DownloadRecord? {
         if (!isDownloaded(bookId)) return null
-        return readRecord(dir(bookId))
+        return _records.value[bookId] ?: readRecord(dir(bookId))
     }
 
     fun localFile(bookId: Long, name: String): File? = File(dir(bookId), name).takeIf { it.isFile }
@@ -119,6 +136,9 @@ class DownloadManager @Inject constructor(
     }
 
     fun localCover(bookId: Long): File? = localFile(bookId, COVER)
+
+    /** A `file://` URI for the saved cover on disk, or null when not downloaded. */
+    fun localCoverUri(bookId: Long): String? = localCover(bookId)?.let { Uri.fromFile(it).toString() }
 
     /** The downloaded ebook file (EPUB, FB2 or PDF), or null for other kinds. */
     fun localBookFile(bookId: Long): File? {
@@ -161,6 +181,7 @@ class DownloadManager @Inject constructor(
         val job = jobs.remove(bookId)
         job?.cancel()
         _state.update { it - bookId }
+        _records.update { it - bookId }
         // Rename (cheap) so a re-download can start clean at once, then delete the
         // tree off the caller's thread once the cancelled transfer has stopped
         // writing. That sweep is what removes a cancelled job's `.part`: the
@@ -239,6 +260,7 @@ class DownloadManager @Inject constructor(
             currentCoroutineContext().ensureActive()
             val record = DownloadRecord(book, info, targets.map { it.second }, bytes, System.currentTimeMillis(), kind, fileId, pages)
             File(dir, RECORD).writeText(json.encodeToString(DownloadRecord.serializer(), record))
+            if (jobs[bookId] === job) _records.update { it + (bookId to record) }
             updateOwned(bookId, job) { it.copy(title = book.title, author = author, status = DownloadStatus.DONE, fraction = 1f, bytes = bytes) }
         } catch (e: CancellationException) {
             throw e
@@ -265,15 +287,18 @@ class DownloadManager @Inject constructor(
         // a `*.deleting-*` directory behind; nothing else would ever reclaim it.
         root.listFiles { f -> isDoomedDirName(f.name) }?.forEach { it.deleteRecursively() }
         val dirs = root.listFiles { f -> f.isDirectory } ?: return
+        val foundRecords = mutableMapOf<Long, DownloadRecord>()
         val found = dirs.mapNotNull { d ->
             val id = d.name.toLongOrNull() ?: return@mapNotNull null
             val record = readRecord(d)
             if (record == null) {
                 DownloadState(id, "Book $id", "", DownloadStatus.FAILED, error = "Interrupted before it finished; retry picks up where it stopped")
             } else {
+                foundRecords[id] = record
                 DownloadState(id, record.book.title, record.book.authors.joinToString(", "), DownloadStatus.DONE, 1f, record.bytes)
             }
         }
+        _records.update { current -> foundRecords + current }
         _state.update { current -> found.associateBy { it.bookId } + current }
     }
 
@@ -296,6 +321,7 @@ class DownloadManager @Inject constructor(
     suspend fun removeAll() {
         jobs.values.toList().forEach { it.cancel() }
         withContext(Dispatchers.IO) { root.deleteRecursively() }
+        _records.value = emptyMap()
         _state.value = emptyMap()
         jobs.clear()
     }

@@ -67,6 +67,7 @@ import androidx.lifecycle.viewModelScope
 import com.schmitzkr.grimreader.BuildConfig
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.ui.formatBytes
 import com.schmitzkr.grimreader.data.Settings
 import com.schmitzkr.grimreader.data.ThemeMode
@@ -96,9 +97,11 @@ class SettingsViewModel @Inject constructor(
     private val settings: Settings,
     private val updates: UpdateRepository,
     downloads: DownloadManager,
+    private val network: NetworkMonitor,
 ) : ViewModel() {
     val downloadStates = downloads.state
     val user = auth.currentUser
+    val online = network.isOnline
     val latestRelease = updates.latest
     val updateState = updates.state
 
@@ -107,7 +110,9 @@ class SettingsViewModel @Inject constructor(
     fun installUpdate(release: Release) = viewModelScope.launch { updates.install(release) }
 
     /** The What's New sheet needs the latest release even when no check was due. */
-    fun ensureLatestKnown() = viewModelScope.launch { if (updates.latest.value == null) updates.check() }
+    fun ensureLatestKnown() = viewModelScope.launch {
+        if (updates.latest.value == null && network.isOnline.value) updates.check()
+    }
     val serverUrl = settings.serverUrl.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val themeMode = settings.themeMode.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
     val accent = settings.accent.stateIn(viewModelScope, SharingStarted.Eagerly, "violet")
@@ -138,6 +143,7 @@ class SettingsViewModel @Inject constructor(
 @Composable
 fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val user by vm.user.collectAsStateWithLifecycle()
+    val online by vm.online.collectAsStateWithLifecycle()
     val serverUrl by vm.serverUrl.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val accent by vm.accent.collectAsStateWithLifecycle()
@@ -171,7 +177,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                             user?.username?.takeIf { it != user?.displayName },
                             user?.email,
                             if (user?.signedInWithSso == true) "Signed in with SSO" else null,
-                        ).joinToString(" · ").ifEmpty { "Loading account…" },
+                        ).joinToString(" · ").ifEmpty { if (online) "Loading account…" else "Offline" },
                     )
                     HorizontalDivider()
                     Item(title = "Server", subtitle = serverUrl ?: "Not set")

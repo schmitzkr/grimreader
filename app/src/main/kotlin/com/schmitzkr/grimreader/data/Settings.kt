@@ -109,13 +109,39 @@ class Settings internal constructor(private val context: Context, private val ci
 
     // ── Readers ───────────────────────────────────────────────────────────
 
-    /** Manga reads right to left; the server's comic settings carry no direction, so this is per device. */
-    suspend fun comicRtl(bookId: Long): Boolean = store.data.first()[booleanPreferencesKey("comic_rtl_$bookId")] ?: false
-    suspend fun setComicRtl(bookId: Long, rtl: Boolean) = store.edit { it[booleanPreferencesKey("comic_rtl_$bookId")] = rtl }
+    // Comic options (direction, webtoon mode) per book or per series; see ComicOptions.
+    // The server's comic settings carry none of them, so they live on the device. A
+    // book's keys are comic_<option>_<bookId>, the same the direction always used.
+    private fun bookKey(o: ComicOption, bookId: Long) = booleanPreferencesKey("comic_${o.key}_$bookId")
+    private fun seriesKey(o: ComicOption, series: String) = booleanPreferencesKey("comic_series_${o.key}_$series")
 
-    /** Webtoon mode (one continuous vertical strip) for a comic; like the direction, per book and per device. */
-    suspend fun comicWebtoon(bookId: Long): Boolean = store.data.first()[booleanPreferencesKey("comic_webtoon_$bookId")] ?: false
-    suspend fun setComicWebtoon(bookId: Long, on: Boolean) = store.edit { it[booleanPreferencesKey("comic_webtoon_$bookId")] = on }
+    suspend fun comicOptions(bookId: Long, series: String?): ComicOptions {
+        val p = store.data.first()
+        val book = ComicOption.entries.mapNotNull { o -> p[bookKey(o, bookId)]?.let { o to it } }.toMap()
+        val ofSeries = series?.let { s -> ComicOption.entries.mapNotNull { o -> p[seriesKey(o, s)]?.let { o to it } }.toMap() }
+        return resolveComicOptions(book, ofSeries)
+    }
+
+    /** Sets one option where this book's options are kept: its series, or the book alone. */
+    suspend fun setComicOption(bookId: Long, series: String?, perSeries: Boolean, option: ComicOption, on: Boolean) = store.edit {
+        if (perSeries && series != null) it[seriesKey(option, series)] = on else it[bookKey(option, bookId)] = on
+    }
+
+    /**
+     * Moves where a book's options are kept, carrying the [current] values over so
+     * nothing on screen changes: to the series (the book's own are dropped, so it
+     * follows the series from now on), or to the book alone.
+     */
+    suspend fun keepComicOptions(bookId: Long, series: String, perSeries: Boolean, current: ComicOptions) = store.edit { p ->
+        ComicOption.entries.forEach { o ->
+            if (perSeries) {
+                p[seriesKey(o, series)] = current[o]
+                p.remove(bookKey(o, bookId))
+            } else {
+                p[bookKey(o, bookId)] = current[o]
+            }
+        }
+    }
 
     /** The EPUB reader's page theme (`light`, `sepia`, `dark`); null follows the app theme. */
     suspend fun epubTheme(): String? = store.data.first()[EPUB_THEME]

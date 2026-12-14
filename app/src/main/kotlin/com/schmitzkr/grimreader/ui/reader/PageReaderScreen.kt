@@ -77,6 +77,9 @@ import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.PageFormat
 import android.net.Uri
 import com.schmitzkr.grimreader.data.BooksRepository
+import com.schmitzkr.grimreader.data.ComicOption
+import com.schmitzkr.grimreader.data.ComicOptions
+import com.schmitzkr.grimreader.data.comicSeriesKey
 import com.schmitzkr.grimreader.data.DownloadManager
 import com.schmitzkr.grimreader.data.SessionKind
 import com.schmitzkr.grimreader.data.SessionRepository
@@ -111,6 +114,10 @@ data class ReaderUiState(
     val rtl: Boolean = false,
     /** Comics only: one continuous vertical strip instead of pages turned sideways. */
     val webtoon: Boolean = false,
+    /** Comics only: the book's series, when it has one, for the sheet's "Remember for" choice. */
+    val seriesName: String? = null,
+    /** Comics only: whether the options above are kept for the whole series rather than this book. */
+    val optionsPerSeries: Boolean = false,
     val night: Boolean = false,
     val exiting: Boolean = false,
     val syncError: String? = null,
@@ -136,6 +143,7 @@ class PageReaderViewModel @Inject constructor(
     private var bookId = -1L
     private lateinit var format: PageFormat
     private var bookFileId: Long? = null
+    private var seriesKey: String? = null
     private var pageNumbers: List<Int> = emptyList()
     private var saver: PageProgressSaver? = null
     private var pdf: PdfPages? = null
@@ -163,8 +171,12 @@ class PageReaderViewModel @Inject constructor(
             val local = downloads.record(bookId)?.takeIf { it.kind == format.bookType }
             val book = runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
             bookFileId = book.fileIdFor(format)
-            val rtl = if (format == PageFormat.CBX) settings.comicRtl(bookId) else false
-            val webtoon = if (format == PageFormat.CBX) settings.comicWebtoon(bookId) else false
+            seriesKey = comicSeriesKey(book.libraryId, book.seriesName)
+            val options = if (format == PageFormat.CBX) settings.comicOptions(bookId, seriesKey) else null
+            val rtl = options?.get(ComicOption.RTL) ?: false
+            val webtoon = options?.get(ComicOption.WEBTOON) ?: false
+            val seriesName = book.seriesName?.trim()?.takeIf { seriesKey != null }
+            val perSeries = options?.perSeries ?: false
             val night = settings.readerNight()
             val source = when (format) {
                 PageFormat.CBX -> {
@@ -192,7 +204,7 @@ class PageReaderViewModel @Inject constructor(
                 onError = { e -> state.update { it.copy(syncError = friendlyError(e)) } },
             )
             state.update {
-                it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, night = night)
+                it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, seriesName = seriesName, optionsPerSeries = perSeries, night = night)
             }
             foreground()
         }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
@@ -231,12 +243,22 @@ class PageReaderViewModel @Inject constructor(
 
     fun setRtl(rtl: Boolean) = viewModelScope.launch {
         state.update { it.copy(rtl = rtl) }
-        settings.setComicRtl(bookId, rtl)
+        settings.setComicOption(bookId, seriesKey, state.value.optionsPerSeries, ComicOption.RTL, rtl)
     }
 
     fun setWebtoon(webtoon: Boolean) = viewModelScope.launch {
         state.update { it.copy(webtoon = webtoon) }
-        settings.setComicWebtoon(bookId, webtoon)
+        settings.setComicOption(bookId, seriesKey, state.value.optionsPerSeries, ComicOption.WEBTOON, webtoon)
+    }
+
+    /** Keeps this book's options for its whole series, or for the book alone, carrying the current ones over. */
+    fun setOptionsPerSeries(perSeries: Boolean) = viewModelScope.launch {
+        val series = seriesKey ?: return@launch
+        val s = state.value
+        if (s.optionsPerSeries == perSeries) return@launch
+        state.update { it.copy(optionsPerSeries = perSeries) }
+        val current = ComicOptions(mapOf(ComicOption.RTL to s.rtl, ComicOption.WEBTOON to s.webtoon), perSeries)
+        settings.keepComicOptions(bookId, series, perSeries, current)
     }
 
     fun toggleNight() = viewModelScope.launch {
@@ -477,6 +499,14 @@ fun PageReaderScreen(
                 // Direction means nothing to a strip read top to bottom.
                 if (!state.webtoon) {
                     OptionChoices("Direction", listOf("Left to right", "Right to left"), selected = if (state.rtl) 1 else 0) { vm.setRtl(it == 1) }
+                }
+                state.seriesName?.let { series ->
+                    OptionChoices(
+                        "Remember for",
+                        listOf("This book", "Whole series"),
+                        selected = if (state.optionsPerSeries) 1 else 0,
+                        note = if (state.optionsPerSeries) "Every book in $series opens this way unless set on its own." else null,
+                    ) { vm.setOptionsPerSeries(it == 1) }
                 }
             }
         }

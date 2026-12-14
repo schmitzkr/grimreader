@@ -38,9 +38,9 @@ fun ComicOptionsSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.()
     }
 }
 
-/** A labelled row of mutually exclusive choices, as segmented buttons. */
+/** A labelled row of mutually exclusive choices, as segmented buttons, with an optional [note] under it. */
 @Composable
-fun OptionChoices(label: String, choices: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+fun OptionChoices(label: String, choices: List<String>, selected: Int, note: String? = null, onSelect: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -52,5 +52,6 @@ fun OptionChoices(label: String, choices: List<String>, selected: Int, onSelect:
                 ) { Text(choice, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
+        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

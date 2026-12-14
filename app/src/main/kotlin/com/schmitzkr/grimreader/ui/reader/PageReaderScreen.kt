@@ -27,10 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.rounded.FormatTextdirectionLToR
-import androidx.compose.material.icons.rounded.FormatTextdirectionRToL
-import androidx.compose.material.icons.rounded.ViewCarousel
-import androidx.compose.material.icons.rounded.ViewDay
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -232,14 +229,12 @@ class PageReaderViewModel @Inject constructor(
         sessions.end(SessionKind.READER, p.percentage, p.page.toString())
     }
 
-    fun toggleRtl() = viewModelScope.launch {
-        val rtl = !state.value.rtl
+    fun setRtl(rtl: Boolean) = viewModelScope.launch {
         state.update { it.copy(rtl = rtl) }
         settings.setComicRtl(bookId, rtl)
     }
 
-    fun toggleWebtoon() = viewModelScope.launch {
-        val webtoon = !state.value.webtoon
+    fun setWebtoon(webtoon: Boolean) = viewModelScope.launch {
         state.update { it.copy(webtoon = webtoon) }
         settings.setComicWebtoon(bookId, webtoon)
     }
@@ -280,6 +275,7 @@ fun PageReaderScreen(
     LaunchedEffect(bookId, format) { vm.start(bookId, format) }
     val state by vm.state.collectAsStateWithLifecycle()
     var chrome by remember { mutableStateOf(true) }
+    var options by remember { mutableStateOf(false) }
     // Zoom is owned per page, not by the screen: this is the index of the one
     // page currently zoomed in (ZoomableBox reports its own state, keyed by
     // its index below), and `zoomed` is derived from it for the *current*
@@ -419,12 +415,8 @@ fun PageReaderScreen(
             ReaderBar(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
                 IconButton(onClick = exit) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (format == PageFormat.CBX) IconButton(onClick = vm::toggleWebtoon) {
-                    Icon(if (state.webtoon) Icons.Rounded.ViewDay else Icons.Rounded.ViewCarousel, "Reading mode")
-                }
-                // Direction means nothing to a strip read top to bottom.
-                if (format == PageFormat.CBX && !state.webtoon) IconButton(onClick = vm::toggleRtl) {
-                    Icon(if (state.rtl) Icons.Rounded.FormatTextdirectionRToL else Icons.Rounded.FormatTextdirectionLToR, "Reading direction")
+                if (format == PageFormat.CBX) IconButton(onClick = { options = true }) {
+                    Icon(Icons.Rounded.Tune, "Reading options")
                 }
                 if (format == PageFormat.PDF) IconButton(onClick = vm::toggleNight) {
                     Icon(if (state.night) Icons.Outlined.LightMode else Icons.Outlined.DarkMode, "Night mode")
@@ -479,6 +471,16 @@ fun PageReaderScreen(
                 PageThumbnail(source, previewIndex)
             }
         }
+        if (options && format == PageFormat.CBX) {
+            ComicOptionsSheet(onDismiss = { options = false }) {
+                OptionChoices("Reading mode", listOf("Pages", "Webtoon"), selected = if (state.webtoon) 1 else 0) { vm.setWebtoon(it == 1) }
+                // Direction means nothing to a strip read top to bottom.
+                if (!state.webtoon) {
+                    OptionChoices("Direction", listOf("Left to right", "Right to left"), selected = if (state.rtl) 1 else 0) { vm.setRtl(it == 1) }
+                }
+            }
+        }
+
         if (state.exiting) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }

@@ -21,6 +21,8 @@ data class ComicOptions(
     val rtl: Boolean = false,
     val webtoon: Boolean = false,
     val fit: ComicFit = ComicFit.SCREEN,
+    /** Cut each page's plain white or black border away. */
+    val trim: Boolean = false,
     /** Whether these are kept for the book's whole series rather than the book alone. */
     val perSeries: Boolean = false,
 )
@@ -30,8 +32,9 @@ data class ComicOptionLevel(
     val rtl: Boolean? = null,
     val webtoon: Boolean? = null,
     val fit: ComicFit? = null,
+    val trim: Boolean? = null,
 ) {
-    val isEmpty: Boolean get() = rtl == null && webtoon == null && fit == null
+    val isEmpty: Boolean get() = rtl == null && webtoon == null && fit == null && trim == null
 }
 
 /**
@@ -54,5 +57,6 @@ fun resolveComicOptions(book: ComicOptionLevel, series: ComicOptionLevel?): Comi
     rtl = book.rtl ?: series?.rtl ?: false,
     webtoon = book.webtoon ?: series?.webtoon ?: false,
     fit = book.fit ?: series?.fit ?: ComicFit.SCREEN,
+    trim = book.trim ?: series?.trim ?: false,
     perSeries = series != null && book.isEmpty,
 )

@@ -39,6 +39,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.maxBitmapSize
+import coil3.request.transformations
 import coil3.size.Dimension
 import coil3.size.Size
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -72,6 +73,8 @@ fun WebtoonStrip(
     onToggleChrome: () -> Unit,
     volumeKeys: VolumeKeyPager,
     modifier: Modifier = Modifier,
+    /** Cut each page's plain left and right margin (never its top or bottom, which join the strip). */
+    trim: Boolean = false,
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (urls.size - 1).coerceAtLeast(0)))
     val scope = rememberCoroutineScope()
@@ -79,7 +82,7 @@ fun WebtoonStrip(
     val toggleChrome by rememberUpdatedState(onToggleChrome)
     // Width / height of each page once it has loaded, so a page scrolled away
     // and back keeps its height and the strip never jumps under the reader.
-    val ratios = remember(urls) { mutableStateMapOf<Int, Float>() }
+    val ratios = remember(urls, trim) { mutableStateMapOf<Int, Float>() }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -192,9 +195,10 @@ fun WebtoonStrip(
         ) {
             items(urls.size, key = { it }) { index ->
                 val url = urls[index]
-                val request = remember(url, width) {
+                val request = remember(url, width, trim) {
                     ImageRequest.Builder(context)
                         .data(url)
+                        .apply { if (trim) transformations(TrimMarginsTransformation.Sides) }
                         // Decoded to the screen width; strip pages are far taller than
                         // the default 4096 px cap, which would leave them blurred.
                         .size(Size(Dimension(width), Dimension.Undefined))

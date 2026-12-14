@@ -110,7 +110,7 @@ class Settings internal constructor(private val context: Context, private val ci
 
     // ── Readers ───────────────────────────────────────────────────────────
 
-    // Comic options (direction, webtoon mode, fit) per book or per series; see
+    // Comic options (direction, webtoon mode, fit, margin trim) per book or per series; see
     // ComicOptions. The server's comic settings carry none of them, so they live
     // on the device. A book's keys are comic_<option>_<bookId>, the same the
     // direction always used; a series' are comic_series_<option>_<series key>.
@@ -123,12 +123,14 @@ class Settings internal constructor(private val context: Context, private val ci
         rtl = this[bookBool("rtl", bookId)],
         webtoon = this[bookBool("webtoon", bookId)],
         fit = this[bookFit(bookId)]?.let { n -> ComicFit.entries.firstOrNull { it.name == n } },
+        trim = this[bookBool("trim", bookId)],
     )
 
     private fun Preferences.seriesLevel(series: String) = ComicOptionLevel(
         rtl = this[seriesBool("rtl", series)],
         webtoon = this[seriesBool("webtoon", series)],
         fit = this[seriesFit(series)]?.let { n -> ComicFit.entries.firstOrNull { it.name == n } },
+        trim = this[seriesBool("trim", series)],
     )
 
     private fun MutablePreferences.write(bookId: Long, series: String?, perSeries: Boolean, change: ComicOptionLevel) {
@@ -136,6 +138,7 @@ class Settings internal constructor(private val context: Context, private val ci
         change.rtl?.let { this[if (toSeries) seriesBool("rtl", series!!) else bookBool("rtl", bookId)] = it }
         change.webtoon?.let { this[if (toSeries) seriesBool("webtoon", series!!) else bookBool("webtoon", bookId)] = it }
         change.fit?.let { this[if (toSeries) seriesFit(series!!) else bookFit(bookId)] = it.name }
+        change.trim?.let { this[if (toSeries) seriesBool("trim", series!!) else bookBool("trim", bookId)] = it }
     }
 
     suspend fun comicOptions(bookId: Long, series: String?): ComicOptions {
@@ -153,11 +156,12 @@ class Settings internal constructor(private val context: Context, private val ci
      * follows the series from now on), or to the book alone.
      */
     suspend fun keepComicOptions(bookId: Long, series: String, perSeries: Boolean, current: ComicOptions) = store.edit { p ->
-        p.write(bookId, series, perSeries, ComicOptionLevel(current.rtl, current.webtoon, current.fit))
+        p.write(bookId, series, perSeries, ComicOptionLevel(current.rtl, current.webtoon, current.fit, current.trim))
         if (perSeries) {
             p.remove(bookBool("rtl", bookId))
             p.remove(bookBool("webtoon", bookId))
             p.remove(bookFit(bookId))
+            p.remove(bookBool("trim", bookId))
         }
     }
 

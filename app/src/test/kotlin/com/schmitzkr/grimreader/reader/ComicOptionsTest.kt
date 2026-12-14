@@ -50,4 +50,10 @@ class ComicOptionsTest {
         assertFalse(o.perSeries)
         assertFalse(resolveComicOptions(ComicOptionLevel(), null).perSeries)
     }
+
+    @Test fun `margin trim is off unless the book or its series turns it on`() {
+        assertFalse(resolveComicOptions(ComicOptionLevel(), ComicOptionLevel()).trim)
+        assertTrue(resolveComicOptions(ComicOptionLevel(), ComicOptionLevel(trim = true)).trim)
+        assertFalse(resolveComicOptions(ComicOptionLevel(trim = false), ComicOptionLevel(trim = true)).trim)
+    }
 }

@@ -78,6 +78,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.maxBitmapSize
+import coil3.request.transformations
 import coil3.size.Dimension
 import coil3.size.Size as CoilSize
 import com.schmitzkr.grimreader.core.model.Book
@@ -124,6 +125,8 @@ data class ReaderUiState(
     val webtoon: Boolean = false,
     /** Comics only, paged mode: how a page is sized against the screen. */
     val fit: ComicFit = ComicFit.SCREEN,
+    /** Comics only: cut each page's plain border away so the art fills more of the screen. */
+    val trim: Boolean = false,
     /** Comics only: the book's series, when it has one, for the sheet's "Remember for" choice. */
     val seriesName: String? = null,
     /** Comics only: whether the options above are kept for the whole series rather than this book. */
@@ -186,6 +189,7 @@ class PageReaderViewModel @Inject constructor(
             val rtl = options?.rtl ?: false
             val webtoon = options?.webtoon ?: false
             val fit = options?.fit ?: ComicFit.SCREEN
+            val trim = options?.trim ?: false
             val seriesName = book.seriesName?.trim()?.takeIf { seriesKey != null }
             val perSeries = options?.perSeries ?: false
             val night = settings.readerNight()
@@ -215,7 +219,7 @@ class PageReaderViewModel @Inject constructor(
                 onError = { e -> state.update { it.copy(syncError = friendlyError(e)) } },
             )
             state.update {
-                it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, fit = fit, seriesName = seriesName, optionsPerSeries = perSeries, night = night)
+                it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, fit = fit, trim = trim, seriesName = seriesName, optionsPerSeries = perSeries, night = night)
             }
             foreground()
         }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
@@ -262,6 +266,11 @@ class PageReaderViewModel @Inject constructor(
         settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(webtoon = webtoon))
     }
 
+    fun setTrim(trim: Boolean) = viewModelScope.launch {
+        state.update { it.copy(trim = trim) }
+        settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(trim = trim))
+    }
+
     fun setFit(fit: ComicFit) = viewModelScope.launch {
         state.update { it.copy(fit = fit) }
         settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(fit = fit))
@@ -273,7 +282,7 @@ class PageReaderViewModel @Inject constructor(
         val s = state.value
         if (s.optionsPerSeries == perSeries) return@launch
         state.update { it.copy(optionsPerSeries = perSeries) }
-        val current = ComicOptions(rtl = s.rtl, webtoon = s.webtoon, fit = s.fit, perSeries = perSeries)
+        val current = ComicOptions(rtl = s.rtl, webtoon = s.webtoon, fit = s.fit, trim = s.trim, perSeries = perSeries)
         settings.keepComicOptions(bookId, series, perSeries, current)
     }
 
@@ -387,6 +396,7 @@ fun PageReaderScreen(
                     onPageChanged = vm::pageChanged,
                     onToggleChrome = { chrome = !chrome },
                     volumeKeys = vm.volumeKeys,
+                    trim = state.trim,
                 )
             }
             state.source != null -> {
@@ -453,7 +463,7 @@ fun PageReaderScreen(
                         state = zoomState,
                     ) {
                         when (source) {
-                            is PageSource.Comic -> ComicPage(source.urls[index], index, zoomState)
+                            is PageSource.Comic -> ComicPage(source.urls[index], index, zoomState, state.trim)
                             is PageSource.Pdf -> PdfPage(source.pages, index, night = state.night)
                         }
                     }
@@ -532,6 +542,12 @@ fun PageReaderScreen(
                         vm.setFit(ComicFit.entries[it])
                     }
                 }
+                OptionSwitch(
+                    "Trim margins",
+                    checked = state.trim,
+                    // In a strip only the sides go: the space between strip pages is the artist's.
+                    note = if (state.webtoon) "Left and right only, so the strip stays continuous." else "Cuts the plain white or black border around each page.",
+                ) { vm.setTrim(it) }
                 state.seriesName?.let { series ->
                     OptionChoices(
                         "Remember for",
@@ -577,16 +593,22 @@ private val PREVIEW_GAP = 12.dp
  * which may be larger than the screen; the box clips and pans it.
  */
 @Composable
-private fun ComicPage(url: String, index: Int, zoom: PageZoomState) {
+private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolean) {
+    val context = LocalPlatformContext.current
     if (zoom.fit == ComicFit.SCREEN) {
-        AsyncImage(model = url, contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        // With trim the plain border is cut as the page decodes (see MarginTrim); the
+        // trimmed page is cached under its own key, so toggling costs one pass per page.
+        val model: Any = remember(url, trim) {
+            if (!trim) url else ImageRequest.Builder(context).data(url).transformations(TrimMarginsTransformation.All).build()
+        }
+        AsyncImage(model = model, contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         return
     }
     val box = zoom.box
     if (box == IntSize.Zero) return
-    val context = LocalPlatformContext.current
-    val request = remember(url, zoom.fit, box) {
+    val request = remember(url, zoom.fit, box, trim) {
         val b = ImageRequest.Builder(context).data(url)
+        if (trim) b.transformations(TrimMarginsTransformation.All)
         when (zoom.fit) {
             // The other side follows from the image; the caps keep a tall or wide
             // page sharp without letting it outgrow what a canvas will draw.

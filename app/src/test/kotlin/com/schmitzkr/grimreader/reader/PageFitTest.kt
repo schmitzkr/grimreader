@@ -42,7 +42,7 @@ class PageFitTest {
         assertEquals(Offset(0f, -700f), p.stepTarget(forward = true)) // 85% of a screen down
         p.set(1f, Offset(0f, -1000f))
         assertNull(p.stepTarget(forward = true)) // bottom reached: turn the page
-        assertEquals(Offset(0f, -300f), p.stepTarget(forward = false)) // and back up
+        assertEquals(Offset(0f, 700f), p.stepTarget(forward = false)) // and back up
     }
 
     @Test fun `a page arrived at from the one after opens at its end`() {

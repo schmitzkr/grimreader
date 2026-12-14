@@ -1,7 +1,7 @@
 package com.schmitzkr.grimreader.reader
 
-import com.schmitzkr.grimreader.data.ComicOption.RTL
-import com.schmitzkr.grimreader.data.ComicOption.WEBTOON
+import com.schmitzkr.grimreader.data.ComicFit
+import com.schmitzkr.grimreader.data.ComicOptionLevel
 import com.schmitzkr.grimreader.data.comicSeriesKey
 import com.schmitzkr.grimreader.data.resolveComicOptions
 import org.junit.Assert.assertEquals
@@ -19,29 +19,35 @@ class ComicOptionsTest {
     }
 
     @Test fun `a book with nothing of its own follows its series`() {
-        val o = resolveComicOptions(book = emptyMap(), series = mapOf(RTL to true))
-        assertTrue(o[RTL])
-        assertFalse(o[WEBTOON])
+        val o = resolveComicOptions(book = ComicOptionLevel(), series = ComicOptionLevel(rtl = true, fit = ComicFit.WIDTH))
+        assertTrue(o.rtl)
+        assertFalse(o.webtoon)
+        assertEquals(ComicFit.WIDTH, o.fit)
         assertTrue(o.perSeries)
     }
 
     @Test fun `a book's own value wins over its series`() {
-        val o = resolveComicOptions(book = mapOf(RTL to false), series = mapOf(RTL to true, WEBTOON to true))
-        assertFalse(o[RTL])
-        assertTrue(o[WEBTOON]) // not set on the book: still the series'
+        val o = resolveComicOptions(
+            book = ComicOptionLevel(rtl = false, fit = ComicFit.HEIGHT),
+            series = ComicOptionLevel(rtl = true, webtoon = true, fit = ComicFit.WIDTH),
+        )
+        assertFalse(o.rtl)
+        assertEquals(ComicFit.HEIGHT, o.fit)
+        assertTrue(o.webtoon) // not set on the book: still the series'
         assertFalse(o.perSeries)
     }
 
     @Test fun `a book in a series opened for the first time keeps its options for the series`() {
-        val o = resolveComicOptions(book = emptyMap(), series = emptyMap())
+        val o = resolveComicOptions(book = ComicOptionLevel(), series = ComicOptionLevel())
         assertTrue(o.perSeries)
-        assertFalse(o[RTL])
+        assertFalse(o.rtl)
+        assertEquals(ComicFit.SCREEN, o.fit)
     }
 
     @Test fun `a book in no series keeps its options to itself`() {
-        val o = resolveComicOptions(book = mapOf(WEBTOON to true), series = null)
-        assertTrue(o[WEBTOON])
+        val o = resolveComicOptions(book = ComicOptionLevel(webtoon = true), series = null)
+        assertTrue(o.webtoon)
         assertFalse(o.perSeries)
-        assertFalse(resolveComicOptions(emptyMap(), null).perSeries)
+        assertFalse(resolveComicOptions(ComicOptionLevel(), null).perSeries)
     }
 }

@@ -1,21 +1,37 @@
 package com.schmitzkr.grimreader.data
 
-/**
- * The comic reader's remembered options. Each is kept on the device at up
- * to two levels: for one book, and for every book of its series. A book's
- * own value wins over its series', and with neither the option is off.
- */
-enum class ComicOption(internal val key: String) {
-    RTL("rtl"),
-    WEBTOON("webtoon"),
+/** How a comic page is sized against the screen in paged mode. */
+enum class ComicFit {
+    /** The whole page on screen (the default). */
+    SCREEN,
+    /** The page's width fills the screen; a taller page scrolls down. */
+    WIDTH,
+    /** The page's height fills the screen; a wider page (a spread) scrolls across. */
+    HEIGHT,
+    /** One image pixel to one screen pixel; scrolls both ways when larger. */
+    ORIGINAL,
 }
 
-/** A comic's options as they apply, and whether they are kept for its series rather than the book alone. */
+/**
+ * The comic reader's remembered options as they apply to one book. Each is
+ * kept on the device at up to two levels -- for one book, and for every
+ * book of its series -- see [resolveComicOptions].
+ */
 data class ComicOptions(
-    val values: Map<ComicOption, Boolean>,
-    val perSeries: Boolean,
+    val rtl: Boolean = false,
+    val webtoon: Boolean = false,
+    val fit: ComicFit = ComicFit.SCREEN,
+    /** Whether these are kept for the book's whole series rather than the book alone. */
+    val perSeries: Boolean = false,
+)
+
+/** What one level (a book, or a series) has set; null where it never was. */
+data class ComicOptionLevel(
+    val rtl: Boolean? = null,
+    val webtoon: Boolean? = null,
+    val fit: ComicFit? = null,
 ) {
-    operator fun get(option: ComicOption): Boolean = values[option] ?: false
+    val isEmpty: Boolean get() = rtl == null && webtoon == null && fit == null
 }
 
 /**
@@ -29,15 +45,14 @@ fun comicSeriesKey(libraryId: Long?, seriesName: String?): String? {
 }
 
 /**
- * Resolves the options from what is stored. [book] and [series] hold the
- * values set at each level (absent when never set). Options count as kept
- * per series while a series exists and the book has none of its own --
- * so a book opened for the first time follows, and sets, its series.
+ * A book's own value wins over its series', and with neither an option
+ * takes its default. Options count as kept per series while a series
+ * exists and the book has none of its own -- so a book opened for the
+ * first time follows, and sets, its series.
  */
-fun resolveComicOptions(
-    book: Map<ComicOption, Boolean>,
-    series: Map<ComicOption, Boolean>?,
-): ComicOptions = ComicOptions(
-    values = ComicOption.entries.associateWith { book[it] ?: series?.get(it) ?: false },
-    perSeries = series != null && book.isEmpty(),
+fun resolveComicOptions(book: ComicOptionLevel, series: ComicOptionLevel?): ComicOptions = ComicOptions(
+    rtl = book.rtl ?: series?.rtl ?: false,
+    webtoon = book.webtoon ?: series?.webtoon ?: false,
+    fit = book.fit ?: series?.fit ?: ComicFit.SCREEN,
+    perSeries = series != null && book.isEmpty,
 )

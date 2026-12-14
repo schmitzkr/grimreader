@@ -49,6 +49,8 @@ fun OptionChoices(label: String, choices: List<String>, selected: Int, note: Str
                     selected = i == selected,
                     onClick = { onSelect(i) },
                     shape = SegmentedButtonDefaults.itemShape(index = i, count = choices.size),
+                    // Four or more choices leave no room on a phone for the check mark beside each label.
+                    icon = { if (choices.size < 4) SegmentedButtonDefaults.Icon(i == selected) },
                 ) { Text(choice, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }

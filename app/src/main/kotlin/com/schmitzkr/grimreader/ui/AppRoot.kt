@@ -265,6 +265,13 @@ private fun MainShell(vm: RootViewModel) {
                     bookId = entry.arguments!!.getLong("id"),
                     format = format,
                     onBack = { nav.popBackStack() },
+                    // The next or previous comic in the series takes this reader's place,
+                    // so back still leads to wherever the first one was opened from.
+                    onOpenComic = { id ->
+                        nav.navigate(Routes.reader(PageFormat.CBX, id)) {
+                            popUpTo(Routes.READER) { inclusive = true }
+                        }
+                    },
                 )
             }
         }

@@ -41,7 +41,8 @@ digital library server. Kotlin and Jetpack Compose.
   right-to-left reading for manga, webtoon mode that stacks a comic's
   pages into one continuous vertical strip, fit to screen, width, height
   or original size, trimming of the plain white or black margin around
-  pages, comic options remembered for a book or its whole series, night
+  pages, comic options remembered for a book or its whole series, the
+  previous or next comic in the series offered on the first and last page, night
   mode for PDFs, progress saved to
   the server so the web reader opens on the same page
 - Download any book for offline use: audiobooks play, EPUB, FB2 and PDF

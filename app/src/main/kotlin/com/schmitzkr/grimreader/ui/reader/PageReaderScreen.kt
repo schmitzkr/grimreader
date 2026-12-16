@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -36,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,6 +102,9 @@ import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.schmitzkr.grimreader.core.series.SeriesNeighbours
+import com.schmitzkr.grimreader.core.series.seriesNeighbours
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -131,6 +139,8 @@ data class ReaderUiState(
     val seriesName: String? = null,
     /** Comics only: whether the options above are kept for the whole series rather than this book. */
     val optionsPerSeries: Boolean = false,
+    /** Comics only: the comics either side of this one in its series, for the buttons on the first and last page. */
+    val series: SeriesNeighbours = SeriesNeighbours(),
     val night: Boolean = false,
     val exiting: Boolean = false,
     val syncError: String? = null,
@@ -222,7 +232,29 @@ class PageReaderViewModel @Inject constructor(
                 it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, fit = fit, trim = trim, seriesName = seriesName, optionsPerSeries = perSeries, night = night)
             }
             foreground()
+            if (format == PageFormat.CBX) findSeriesNeighbours(book)
         }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
+    }
+
+    /**
+     * Looks the book's series up once the book is open, so it never holds the
+     * book back. Offline the series cannot be fetched, and the downloaded comics
+     * of the series stand in for it: they are the ones that would open anyway.
+     */
+    private fun findSeriesNeighbours(book: Book) {
+        val name = book.seriesName?.takeIf { it.isNotBlank() && book.seriesNumber != null } ?: return
+        viewModelScope.launch {
+            val inSeries = try {
+                books.allSeriesBooks(name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.IO) {
+                    downloads.downloadedIds().mapNotNull { id -> downloads.record(id)?.takeIf { it.kind == PageFormat.CBX.bookType }?.book }
+                }
+            }
+            state.update { it.copy(series = seriesNeighbours(book, inSeries)) }
+        }
     }
 
     private suspend fun openPdf(book: Book, localFile: File?): PdfPages = withContext(Dispatchers.IO) {
@@ -317,6 +349,8 @@ fun PageReaderScreen(
     bookId: Long,
     format: PageFormat,
     onBack: () -> Unit,
+    /** Opens another comic in place of this one, for the series buttons. */
+    onOpenComic: (Long) -> Unit = {},
     vm: PageReaderViewModel = hiltViewModel(key = "reader-${format.name}-$bookId"),
 ) {
     LaunchedEffect(bookId, format) { vm.start(bookId, format) }
@@ -484,23 +518,44 @@ fun PageReaderScreen(
             }
         }
         val source = state.source
-        AnimatedVisibility(visible = chrome && source != null && source.count > 1, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            val count = source?.count ?: 1
-            val previewIndex = (drag ?: state.index.toFloat()).roundToInt().coerceIn(0, count - 1)
-            ReaderBar(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
-                Text("${previewIndex + 1} / $count", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
-                Spacer(Modifier.width(12.dp))
-                Slider(
-                    value = drag ?: state.index.toFloat(),
-                    onValueChange = { drag = it },
-                    onValueChangeFinished = { drag?.let { vm.jump(it.roundToInt()) }; drag = null },
-                    valueRange = 0f..(count - 1).toFloat(),
-                    modifier = Modifier.weight(1f).padding(end = 8.dp).onGloballyPositioned { sliderCoords = it }
-                        .semantics {
-                            contentDescription = "Page"
-                            stateDescription = "Page ${previewIndex + 1} of $count"
-                        },
-                )
+        // On the first page the book before it in the series is offered, on the last the
+        // one after; both on a single-page book. They show with the rest of the chrome.
+        val previousInSeries = state.series.previous?.takeIf { source != null && state.index == 0 }
+        val nextInSeries = state.series.next?.takeIf { source != null && state.index == source.count - 1 }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AnimatedVisibility(visible = chrome && (previousInSeries != null || nextInSeries != null), enter = fadeIn(), exit = fadeOut()) {
+                ReaderBar(Modifier.fillMaxWidth()) {
+                    previousInSeries?.let { b ->
+                        SeriesButton(b, next = false, modifier = Modifier.weight(1f)) { vm.exit { onOpenComic(b.id) } }
+                    }
+                    if (previousInSeries == null) Spacer(Modifier.weight(1f))
+                    nextInSeries?.let { b ->
+                        SeriesButton(b, next = true, modifier = Modifier.weight(1f)) { vm.exit { onOpenComic(b.id) } }
+                    }
+                    if (nextInSeries == null) Spacer(Modifier.weight(1f))
+                }
+            }
+            AnimatedVisibility(visible = chrome && source != null && source.count > 1, enter = fadeIn(), exit = fadeOut()) {
+                val count = source?.count ?: 1
+                val previewIndex = (drag ?: state.index.toFloat()).roundToInt().coerceIn(0, count - 1)
+                ReaderBar(Modifier.fillMaxWidth()) {
+                    Text("${previewIndex + 1} / $count", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Slider(
+                        value = drag ?: state.index.toFloat(),
+                        onValueChange = { drag = it },
+                        onValueChangeFinished = { drag?.let { vm.jump(it.roundToInt()) }; drag = null },
+                        valueRange = 0f..(count - 1).toFloat(),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp).onGloballyPositioned { sliderCoords = it }
+                            .semantics {
+                                contentDescription = "Page"
+                                stateDescription = "Page ${previewIndex + 1} of $count"
+                            },
+                    )
+                }
             }
         }
         // The trickplay-style preview bubble: while the slider is being dragged, a small
@@ -630,6 +685,24 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
         },
         modifier = with(density) { Modifier.requiredSize(c.width.toDp(), c.height.toDp()) },
     )
+}
+
+/** "Previous" or "Next" in the series, with the book's number and title. */
+@Composable
+private fun SeriesButton(book: Book, next: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val number = book.seriesNumber?.let { n -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }
+    val label = listOfNotNull(number?.let { "#$it" }, book.title.takeIf { it.isNotBlank() }).joinToString(" · ")
+    TextButton(onClick = onClick, modifier = modifier) {
+        if (!next) Icon(Icons.Rounded.SkipPrevious, contentDescription = null)
+        Column(
+            Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
+            horizontalAlignment = if (next) Alignment.End else Alignment.Start,
+        ) {
+            Text(if (next) "Next in series" else "Previous in series", style = MaterialTheme.typography.labelSmall)
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (next) Icon(Icons.Rounded.SkipNext, contentDescription = null)
+    }
 }
 
 /** A small, cheap render of one page for the drag-to-scrub preview bubble. */

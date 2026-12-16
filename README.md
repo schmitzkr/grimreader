@@ -100,7 +100,7 @@ missing or broken.
 
 ## Building
 
-Needs JDK 21 and an Android SDK with platform 36.
+Needs JDK 21 and an Android SDK with platform 37.1.
 
 ```
 ./gradlew :core:test :app:testDebugUnitTest   # unit tests

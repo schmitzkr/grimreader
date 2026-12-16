@@ -436,11 +436,8 @@ class EpubReaderViewModel @Inject constructor(
         val draft = state.value.noteDraft ?: return
         val chapter = state.value.chapter
         changeHighlights(::showHighlightError) {
-            val added = books.addHighlight(bookId, draft.cfi, draft.text, chapter)
-            // From here the highlight exists; if the note fails, carry on as an edit of it.
-            state.update { it.copy(highlights = listOf(added) + it.highlights, noteDraft = null, openHighlightId = added.id) }
-            val saved = if (note.isBlank()) added else books.updateHighlightNote(added.id, note)
-            state.update { s -> s.copy(highlights = s.highlights.map { if (it.id == saved.id) saved else it }, openHighlightId = null) }
+            val added = books.addHighlight(bookId, draft.cfi, draft.text, chapter, note)
+            state.update { it.copy(highlights = listOf(added) + it.highlights, noteDraft = null) }
         }
     }
 

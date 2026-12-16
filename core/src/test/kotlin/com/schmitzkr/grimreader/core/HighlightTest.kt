@@ -43,6 +43,15 @@ class HighlightTest {
     }
 
     @Test
+    fun `a note goes with the new highlight, and a blank one is left out`() {
+        fun body(note: String?) = highlightBody(3, "epubcfi(/6/4)", "x", null, note)
+        assertEquals("why", body(" why ").getValue("note").jsonPrimitive.content)
+        assertEquals(MAX_HIGHLIGHT_TEXT, body("n".repeat(6000)).getValue("note").jsonPrimitive.content.length)
+        assertFalse("note" in body("  "))
+        assertFalse("note" in body(null))
+    }
+
+    @Test
     fun `an emptied note is sent as empty, which clears it`() {
         assertEquals("", highlightNoteBody("  ").getValue("note").jsonPrimitive.content)
     }

@@ -11,13 +11,21 @@ private const val MAX_CHAPTER_TITLE = 500
 /**
  * A highlight as `POST /annotations` takes it. The position is the CFI; the
  * text is only for showing, so an over-long one is cut rather than refused.
- * Colour and style are left to the server's defaults.
+ * Colour and style are left to the server's defaults. A [note] goes in the
+ * same request, so a highlight is never saved without the note typed for it.
  */
-fun highlightBody(bookId: Long, cfi: String, text: String, chapter: String?): JsonObject = buildJsonObject {
+fun highlightBody(
+    bookId: Long,
+    cfi: String,
+    text: String,
+    chapter: String?,
+    note: String? = null,
+): JsonObject = buildJsonObject {
     put("bookId", bookId)
     put("cfi", cfi)
     put("text", text.take(MAX_HIGHLIGHT_TEXT))
     chapter?.takeIf { it.isNotBlank() }?.let { put("chapterTitle", it.take(MAX_CHAPTER_TITLE)) }
+    note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it.take(MAX_HIGHLIGHT_TEXT)) }
 }
 
 /** A note edit for `PUT /annotations/{id}`. Empty clears the note; the server ignores a missing one. */

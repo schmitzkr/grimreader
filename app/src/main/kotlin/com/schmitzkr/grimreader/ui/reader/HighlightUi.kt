@@ -42,10 +42,9 @@ fun SelectionBar(busy: Boolean, onHighlight: () -> Unit, onNote: () -> Unit, mod
 
 /**
  * One highlight's text and an editable note. [onDelete] is null for a draft, which is not
- * saved yet. Stays open with [error] when a change fails.
- *
- * The note's state is keyed by [position] (the CFI), not an id, so what was typed survives a
- * draft turning into its saved highlight when only the note failed to save.
+ * saved yet. Stays open with [error] when a change fails, and cannot be closed while one is
+ * under way: closing would look like a cancel, but the change would still go through.
+ * [position] (the CFI) ties what was typed to this highlight.
  */
 @Composable
 fun HighlightDialog(
@@ -61,7 +60,7 @@ fun HighlightDialog(
 ) {
     var note by rememberSaveable(position) { mutableStateOf(initialNote) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -91,7 +90,7 @@ fun HighlightDialog(
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     ) { Text("Delete") }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
             }
         },
     )

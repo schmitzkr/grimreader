@@ -176,8 +176,8 @@ class BooksRepository @Inject constructor(
 
     suspend fun highlights(bookId: Long): List<Highlight> = api.highlights(bookId)
 
-    suspend fun addHighlight(bookId: Long, cfi: String, text: String, chapter: String?): Highlight =
-        api.createHighlight(highlightBody(bookId, cfi, text, chapter))
+    suspend fun addHighlight(bookId: Long, cfi: String, text: String, chapter: String?, note: String? = null): Highlight =
+        api.createHighlight(highlightBody(bookId, cfi, text, chapter, note))
 
     suspend fun updateHighlightNote(id: Long, note: String): Highlight = api.updateHighlight(id, highlightNoteBody(note))
 

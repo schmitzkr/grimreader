@@ -85,8 +85,11 @@ class SessionEvents {
  * - a token inside a minute of expiry is refreshed before the request;
  * - a 401 refreshes once (single-flight) and retries;
  * - a refresh the server rejects (401/403) clears the session locally and
- *   signals [SessionEvents.expired]. A rate limit, 5xx or dead network does
- *   not: the old token is kept and the next request tries again.
+ *   signals [SessionEvents.expired]. A rate limit, 5xx, dead network or a
+ *   gateway answering in the server's place (see [isServerRefusal]) does
+ *   not: the old token is kept and the next request tries again;
+ * - a request redirected to another site fails as a network error, since
+ *   the server never answered it.
  *
  * [AccessTokenDto.expires] is the token's *lifetime in seconds* (7200),
  * not a timestamp.
@@ -108,6 +111,10 @@ class GrimmoryClient(
     private fun isServerOrigin(url: HttpUrl): Boolean =
         url.scheme == serverUrl.scheme && url.host == serverUrl.host && url.port == serverUrl.port
 
+    /** A reverse proxy moving the same host from http to https. */
+    private fun isHttpsUpgrade(from: HttpUrl, to: HttpUrl): Boolean =
+        from.host == to.host && !from.isHttps && to.isHttps
+
     private fun requireServerOrigin(url: HttpUrl) {
         require(isServerOrigin(url)) { "Refusing to fetch from a host other than the configured server" }
     }
@@ -121,8 +128,12 @@ class GrimmoryClient(
 
     private val refreshLock = Any()
 
-    /** Talks to the refresh endpoint without interceptors, so a refresh cannot recurse. */
+    /**
+     * Talks to the refresh endpoint without interceptors, so a refresh cannot
+     * recurse, and without redirects, so the refresh token stays on the server.
+     */
     private val bareClient: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -145,6 +156,17 @@ class GrimmoryClient(
                 session?.let { builder.header("Authorization", "Bearer ${it.accessToken}") }
             }
             chain.proceed(builder.build())
+        })
+        .addInterceptor(Interceptor { chain ->
+            val asked = chain.request().url
+            val response = chain.proceed(chain.request())
+            val answered = response.request.url
+            // A VPN gateway's login page, say. Its 200 is not the server's.
+            if (isServerOrigin(asked) && !isServerOrigin(answered) && !isHttpsUpgrade(asked, answered)) {
+                response.close()
+                throw IOException("Redirected to another site before reaching the server")
+            }
+            response
         })
         .authenticator(Authenticator { _: Route?, response: Response ->
             if (!isServerOrigin(response.request.url)) return@Authenticator null
@@ -389,7 +411,7 @@ internal fun isAuthPath(path: String, apiPrefix: String): Boolean =
 
 internal sealed interface RefreshResult {
     data class Success(val tokens: AuthTokens) : RefreshResult
-    /** 401/403: the refresh token is dead. */
+    /** 401/403 from the server itself: the refresh token is dead. */
     data object Rejected : RefreshResult
     /** Anything else: try again later with the old token. */
     data object Unavailable : RefreshResult
@@ -415,7 +437,8 @@ internal class RefreshCall(
                         val text = response.body?.string().orEmpty()
                         RefreshResult.Success(json.decodeFromString(AuthTokens.serializer(), text))
                     }
-                    response.code == 401 || response.code == 403 -> RefreshResult.Rejected
+                    (response.code == 401 || response.code == 403) &&
+                        isServerRefusal(response.code, response.body?.string()) -> RefreshResult.Rejected
                     else -> RefreshResult.Unavailable
                 }
             }

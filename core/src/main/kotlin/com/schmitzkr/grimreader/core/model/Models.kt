@@ -78,6 +78,14 @@ data class Book(
             ?.toEpochMilli()
             ?.toString()
 
+    /** The subtitle when it adds something: null if blank or already said by the title or series. */
+    val displaySubtitle: String?
+        get() = subtitle?.trim()?.takeUnless {
+            it.isEmpty() ||
+                title.trim().endsWith(it, ignoreCase = true) ||
+                it.equals(seriesName?.trim(), ignoreCase = true)
+        }
+
     val normalizedReadProgress: Double? get() = readProgress?.let { it / 100 }
     val isFinished: Boolean get() = readStatus == "READ"
 

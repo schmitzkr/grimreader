@@ -53,7 +53,10 @@ class SessionExpiryTest {
     @Test
     fun `a rejected refresh clears the session and marks it expired`() {
         server.enqueue(MockResponse().setResponseCode(401)) // the request
-        server.enqueue(MockResponse().setResponseCode(401)) // the refresh
+        server.enqueue( // the refresh
+            MockResponse().setResponseCode(401)
+                .setBody("""{"status":401,"message":"Invalid credentials","timestamp":"2026-12-16T10:00:00"}"""),
+        )
         val store = MemoryStore(Session("old", "refresh", expiresAt = null))
         val response = client(store).get("/api/v1/books")
         assertEquals(401, response.code)

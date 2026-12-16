@@ -39,6 +39,21 @@ jobs:
       - name: Debug build
         run: ./gradlew :app:assembleDebug --no-daemon
 
+      # Attached so a PR can be tried on a phone before it is merged. It installs
+      # beside the released app (its id ends in .debug). Each runner makes its
+      # own debug key, so an earlier debug build has to be uninstalled first.
+      - name: Name the debug APK
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: cp app/build/outputs/apk/debug/app-debug.apk "grimreader-debug-${SHA::8}.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: grimreader-debug-*.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -54,6 +69,6 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.7.0"
+    uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.7.1"
     with:
       upload-sarif: true

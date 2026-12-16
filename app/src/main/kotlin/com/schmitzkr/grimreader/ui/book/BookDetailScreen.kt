@@ -276,6 +276,15 @@ fun BookDetailScreen(
                     )
                     Spacer(Modifier.height(20.dp))
                     Text(book.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    book.displaySubtitle?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     if (book.authors.isNotEmpty()) {
                         Text(
                             book.authors.joinToString(", "),

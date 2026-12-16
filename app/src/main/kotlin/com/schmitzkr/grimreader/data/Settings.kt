@@ -3,6 +3,7 @@ package com.schmitzkr.grimreader.data
 import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -109,9 +110,60 @@ class Settings internal constructor(private val context: Context, private val ci
 
     // ── Readers ───────────────────────────────────────────────────────────
 
-    /** Manga reads right to left; the server's comic settings carry no direction, so this is per device. */
-    suspend fun comicRtl(bookId: Long): Boolean = store.data.first()[booleanPreferencesKey("comic_rtl_$bookId")] ?: false
-    suspend fun setComicRtl(bookId: Long, rtl: Boolean) = store.edit { it[booleanPreferencesKey("comic_rtl_$bookId")] = rtl }
+    // Comic options (direction, webtoon mode, fit, margin trim) per book or per series; see
+    // ComicOptions. The server's comic settings carry none of them, so they live
+    // on the device. A book's keys are comic_<option>_<bookId>, the same the
+    // direction always used; a series' are comic_series_<option>_<series key>.
+    private fun bookBool(name: String, bookId: Long) = booleanPreferencesKey("comic_${name}_$bookId")
+    private fun seriesBool(name: String, series: String) = booleanPreferencesKey("comic_series_${name}_$series")
+    private fun bookFit(bookId: Long) = stringPreferencesKey("comic_fit_$bookId")
+    private fun seriesFit(series: String) = stringPreferencesKey("comic_series_fit_$series")
+
+    private fun Preferences.bookLevel(bookId: Long) = ComicOptionLevel(
+        rtl = this[bookBool("rtl", bookId)],
+        webtoon = this[bookBool("webtoon", bookId)],
+        fit = this[bookFit(bookId)]?.let { n -> ComicFit.entries.firstOrNull { it.name == n } },
+        trim = this[bookBool("trim", bookId)],
+    )
+
+    private fun Preferences.seriesLevel(series: String) = ComicOptionLevel(
+        rtl = this[seriesBool("rtl", series)],
+        webtoon = this[seriesBool("webtoon", series)],
+        fit = this[seriesFit(series)]?.let { n -> ComicFit.entries.firstOrNull { it.name == n } },
+        trim = this[seriesBool("trim", series)],
+    )
+
+    private fun MutablePreferences.write(bookId: Long, series: String?, perSeries: Boolean, change: ComicOptionLevel) {
+        val toSeries = perSeries && series != null
+        change.rtl?.let { this[if (toSeries) seriesBool("rtl", series!!) else bookBool("rtl", bookId)] = it }
+        change.webtoon?.let { this[if (toSeries) seriesBool("webtoon", series!!) else bookBool("webtoon", bookId)] = it }
+        change.fit?.let { this[if (toSeries) seriesFit(series!!) else bookFit(bookId)] = it.name }
+        change.trim?.let { this[if (toSeries) seriesBool("trim", series!!) else bookBool("trim", bookId)] = it }
+    }
+
+    suspend fun comicOptions(bookId: Long, series: String?): ComicOptions {
+        val p = store.data.first()
+        return resolveComicOptions(p.bookLevel(bookId), series?.let { p.seriesLevel(it) })
+    }
+
+    /** Sets the options in [change] where this book's options are kept: its series, or the book alone. */
+    suspend fun setComicOptions(bookId: Long, series: String?, perSeries: Boolean, change: ComicOptionLevel) =
+        store.edit { it.write(bookId, series, perSeries, change) }
+
+    /**
+     * Moves where a book's options are kept, carrying the [current] values over so
+     * nothing on screen changes: to the series (the book's own are dropped, so it
+     * follows the series from now on), or to the book alone.
+     */
+    suspend fun keepComicOptions(bookId: Long, series: String, perSeries: Boolean, current: ComicOptions) = store.edit { p ->
+        p.write(bookId, series, perSeries, ComicOptionLevel(current.rtl, current.webtoon, current.fit, current.trim))
+        if (perSeries) {
+            p.remove(bookBool("rtl", bookId))
+            p.remove(bookBool("webtoon", bookId))
+            p.remove(bookFit(bookId))
+            p.remove(bookBool("trim", bookId))
+        }
+    }
 
     /** The EPUB reader's page theme (`light`, `sepia`, `dark`); null follows the app theme. */
     suspend fun epubTheme(): String? = store.data.first()[EPUB_THEME]

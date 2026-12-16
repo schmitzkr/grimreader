@@ -28,6 +28,7 @@ import com.schmitzkr.grimreader.core.model.Series
 import com.schmitzkr.grimreader.core.model.Shelf
 import com.schmitzkr.grimreader.core.api.ServerProgress
 import com.schmitzkr.grimreader.core.api.resolveProgress
+import com.schmitzkr.grimreader.core.api.serverProgress
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import java.io.IOException
@@ -140,6 +141,17 @@ class BooksRepository @Inject constructor(
 
     suspend fun series(): List<Series> = api.series().content
     suspend fun seriesBooks(name: String): List<Book> = api.seriesBooks(name).content
+
+    /** Every book of a series, through as many pages as it takes: a long manga or webtoon runs past one. */
+    suspend fun allSeriesBooks(name: String): List<Book> {
+        val all = mutableListOf<Book>()
+        for (page in 0 until SERIES_MAX_PAGES) {
+            val r = api.seriesBooks(name, page = page, size = SERIES_PAGE)
+            all += r.content
+            if (r.content.size < SERIES_PAGE || (r.totalElements > 0 && all.size >= r.totalElements)) break
+        }
+        return all
+    }
     suspend fun authors(): List<Author> = api.authors().content
     suspend fun author(id: Long): Author = api.author(id)
     suspend fun booksByAuthor(name: String): List<Book> = api.books(authors = listOf(name), sort = "title", dir = "asc").content
@@ -211,7 +223,7 @@ class BooksRepository @Inject constructor(
 
     /**
      * The position to open at, per [resolveProgress]: a pending local save
-     * first, else what the server says (a body, or nothing on a 404, both
+     * first, else what the server says (a body, or nothing on its own 404, both
      * remembered for next time), else the remembered copy when offline.
      * Every load also nudges the pending queue.
      */
@@ -221,13 +233,10 @@ class BooksRepository @Inject constructor(
         if (local?.pending == true) return local.body
         val server: ServerProgress = try {
             val response = api.progress(bookId)
-            val body = when {
-                response.isSuccessful -> response.body()
-                response.code() == 404 -> null
-                else -> throw HttpException(response)
-            }
-            progressStore.remember(kind, bookId, body)
-            if (body != null) ServerProgress.Found(body) else ServerProgress.None
+            val answer = serverProgress(response)
+            if (answer == ServerProgress.Unreachable) throw HttpException(response)
+            progressStore.remember(kind, bookId, (answer as? ServerProgress.Found)?.body)
+            answer
         } catch (e: HttpException) {
             if (local == null) throw e else ServerProgress.Unreachable
         } catch (e: IOException) {
@@ -294,3 +303,7 @@ class BooksRepository @Inject constructor(
         const val KIND_EPUB = "epub"
     }
 }
+
+private const val SERIES_PAGE = 100
+/** Bounds a series fetch at 5000 books, should the server never report its total. */
+private const val SERIES_MAX_PAGES = 50

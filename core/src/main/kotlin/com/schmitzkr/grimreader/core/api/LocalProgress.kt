@@ -2,6 +2,7 @@ package com.schmitzkr.grimreader.core.api
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import retrofit2.Response
 
 /**
  * One saved position on the device: the exact body the server takes,
@@ -35,6 +36,17 @@ sealed interface ServerProgress {
 }
 
 /**
+ * What a `GET /progress` answer says. A 404 means "no position" only when
+ * the server itself sent it (see [isServerRefusal]); a gateway's own 404
+ * says nothing about the book, so the remembered position must survive it.
+ */
+fun serverProgress(response: Response<JsonObject>): ServerProgress = when {
+    response.isSuccessful -> response.body()?.let { ServerProgress.Found(it) } ?: ServerProgress.None
+    response.code() == 404 && isServerRefusal(404, response.errorBody()?.string()) -> ServerProgress.None
+    else -> ServerProgress.Unreachable
+}
+
+/**
  * Which position to open at. A pending local save is the newest truth;
  * otherwise the server's answer is, its body or nothing when it says it
  * has none, and the remembered local copy stands in only while the server
@@ -59,6 +71,21 @@ fun saveOutcome(status: Int): SaveOutcome = when {
     status in 200..299 -> SaveOutcome.ACCEPTED
     status in 400..499 && status !in RETRYABLE_CLIENT_ERRORS -> SaveOutcome.REJECTED
     else -> SaveOutcome.RETRY
+}
+
+/**
+ * [saveOutcome] for a whole answer: one that did not come from the server
+ * (a gateway's login page or its own 403) settles nothing and is retried.
+ */
+fun saveOutcome(response: Response<*>): SaveOutcome {
+    val outcome = saveOutcome(response.code())
+    val webPage = response.raw().header("Content-Type").orEmpty().startsWith("text/html", ignoreCase = true)
+    return when {
+        outcome == SaveOutcome.ACCEPTED && webPage -> SaveOutcome.RETRY
+        outcome == SaveOutcome.REJECTED && !isServerRefusal(response.code(), response.errorBody()?.string()) ->
+            SaveOutcome.RETRY
+        else -> outcome
+    }
 }
 
 private val RETRYABLE_CLIENT_ERRORS = setOf(401, 408, 429)

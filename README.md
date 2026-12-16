@@ -31,8 +31,8 @@ digital library server. Kotlin and Jetpack Compose.
 - Every file type the server stores has a path: FB2 is converted on the
   device and opens in the EPUB reader; MOBI, AZW3 and supplementary files
   can be handed to another app; a book's files are listed on its page
-- EPUB reader: chapters, bookmarks, five reading themes (light, sepia,
-  dark, black and forest), text size, font choice and line spacing, swipe
+- EPUB reader: chapters, bookmarks, highlights with notes saved to the
+  server, five reading themes (light, sepia, dark, black and forest), text size, font choice and line spacing, swipe
   or tap the edges to turn a page, tap the middle to hide every control
   for distraction-free reading, progress saved as the same CFI and
   percentage the web reader uses so both open at the same place

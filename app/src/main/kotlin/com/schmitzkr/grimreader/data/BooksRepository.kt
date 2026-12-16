@@ -3,6 +3,8 @@ package com.schmitzkr.grimreader.data
 import com.schmitzkr.grimreader.core.api.GrimmoryClient
 import com.schmitzkr.grimreader.core.api.audiobookProgressBody
 import com.schmitzkr.grimreader.core.api.epubProgressBody
+import com.schmitzkr.grimreader.core.api.highlightBody
+import com.schmitzkr.grimreader.core.api.highlightNoteBody
 import com.schmitzkr.grimreader.core.api.parseEpubProgress
 import com.schmitzkr.grimreader.core.model.EpubProgress
 import com.schmitzkr.grimreader.core.api.bookmarkBody
@@ -20,6 +22,7 @@ import com.schmitzkr.grimreader.core.model.AudiobookProgress
 import com.schmitzkr.grimreader.core.model.Author
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.Bookmark
+import com.schmitzkr.grimreader.core.model.Highlight
 import com.schmitzkr.grimreader.core.model.DashboardConfig
 import com.schmitzkr.grimreader.core.model.FilterOptions
 import com.schmitzkr.grimreader.core.model.Library
@@ -167,6 +170,20 @@ class BooksRepository @Inject constructor(
 
     suspend fun deleteBookmark(id: Long) {
         api.deleteBookmark(id)
+    }
+
+    // ── Highlights ────────────────────────────────────────────────────────
+
+    suspend fun highlights(bookId: Long): List<Highlight> = api.highlights(bookId)
+
+    suspend fun addHighlight(bookId: Long, cfi: String, text: String, chapter: String?): Highlight =
+        api.createHighlight(highlightBody(bookId, cfi, text, chapter))
+
+    suspend fun updateHighlightNote(id: Long, note: String): Highlight = api.updateHighlight(id, highlightNoteBody(note))
+
+    suspend fun deleteHighlight(id: Long) {
+        val response = api.deleteHighlight(id)
+        if (!response.isSuccessful) throw HttpException(response)
     }
 
     suspend fun updateReadStatus(bookId: Long, status: String) {

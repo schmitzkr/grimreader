@@ -239,6 +239,24 @@ data class Bookmark(
     val createdAt: String? = null,
 )
 
+/** One of the user's highlights in a book (the server's `Annotation`), with an optional note. */
+@Serializable
+data class Highlight(
+    val id: Long,
+    val bookId: Long,
+    /** A CFI range, shared with the web reader. */
+    val cfi: String? = null,
+    val text: String = "",
+    val color: String? = null,
+    val note: String? = null,
+    val chapterTitle: String? = null,
+) {
+    /** A colour safe to hand to the page. */
+    val displayColor: String get() = color?.takeIf { HEX_COLOR.matches(it) } ?: "#FFFF00"
+}
+
+private val HEX_COLOR = Regex("#[0-9A-Fa-f]{6}")
+
 @Serializable
 data class Author(
     val id: Long,

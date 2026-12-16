@@ -7,6 +7,7 @@ import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.Bookmark
 import com.schmitzkr.grimreader.core.model.CurrentUser
 import com.schmitzkr.grimreader.core.model.FilterOptions
+import com.schmitzkr.grimreader.core.model.Highlight
 import com.schmitzkr.grimreader.core.model.Library
 import com.schmitzkr.grimreader.core.model.MagicShelf
 import com.schmitzkr.grimreader.core.model.PageResponse
@@ -176,6 +177,20 @@ interface GrimmoryApi {
 
     @DELETE("bookmarks/{id}")
     suspend fun deleteBookmark(@Path("id") id: Long): Response<Unit>
+
+    // ── Highlights ────────────────────────────────────────────────────────
+
+    @GET("annotations/book/{id}")
+    suspend fun highlights(@Path("id") bookId: Long): List<Highlight>
+
+    @POST("annotations")
+    suspend fun createHighlight(@Body body: JsonObject): Highlight
+
+    @PUT("annotations/{id}")
+    suspend fun updateHighlight(@Path("id") id: Long, @Body body: JsonObject): Highlight
+
+    @DELETE("annotations/{id}")
+    suspend fun deleteHighlight(@Path("id") id: Long): Response<Unit>
 
     // ── Email ─────────────────────────────────────────────────────────────
 

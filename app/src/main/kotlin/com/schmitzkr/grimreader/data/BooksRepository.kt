@@ -28,6 +28,7 @@ import com.schmitzkr.grimreader.core.model.Series
 import com.schmitzkr.grimreader.core.model.Shelf
 import com.schmitzkr.grimreader.core.api.ServerProgress
 import com.schmitzkr.grimreader.core.api.resolveProgress
+import com.schmitzkr.grimreader.core.api.serverProgress
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import java.io.IOException
@@ -211,7 +212,7 @@ class BooksRepository @Inject constructor(
 
     /**
      * The position to open at, per [resolveProgress]: a pending local save
-     * first, else what the server says (a body, or nothing on a 404, both
+     * first, else what the server says (a body, or nothing on its own 404, both
      * remembered for next time), else the remembered copy when offline.
      * Every load also nudges the pending queue.
      */
@@ -221,13 +222,10 @@ class BooksRepository @Inject constructor(
         if (local?.pending == true) return local.body
         val server: ServerProgress = try {
             val response = api.progress(bookId)
-            val body = when {
-                response.isSuccessful -> response.body()
-                response.code() == 404 -> null
-                else -> throw HttpException(response)
-            }
-            progressStore.remember(kind, bookId, body)
-            if (body != null) ServerProgress.Found(body) else ServerProgress.None
+            val answer = serverProgress(response)
+            if (answer == ServerProgress.Unreachable) throw HttpException(response)
+            progressStore.remember(kind, bookId, (answer as? ServerProgress.Found)?.body)
+            answer
         } catch (e: HttpException) {
             if (local == null) throw e else ServerProgress.Unreachable
         } catch (e: IOException) {

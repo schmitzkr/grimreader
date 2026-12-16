@@ -50,6 +50,76 @@
     return out;
   }
 
+  /*
+   * Live step geometry for horizontal paginated sections. epub.js's own
+   * DefaultViewManager.next() advances inside a section only while
+   *   scrollLeft + offsetWidth + delta <= scrollWidth
+   * which leaves zero slack on the second-to-last page (16*W + W + W <= 18*W).
+   * On fractional-DPR Android WebViews (e.g. 2.625, 2.75), scrollLeft is a
+   * physical-pixel-snapped float while offsetWidth/scrollWidth are integers,
+   * and scrollBy() accumulates that sub-pixel error via `scrollLeft += delta`
+   * on every turn. Any positive drift (+0.05px) fails the `<=` test on the
+   * second-to-last page and skips straight to the next chapter; negative drift
+   * makes paginatedLocation()'s Math.floor() under-report the page number.
+   * Rounding against delta gives half a page of tolerance and lets goNext()/
+   * goPrev() snap directly to step * delta via scrollTo().
+   */
+  function horizontalMetrics(m) {
+    if (!m || !m.isPaginated || !m.container || !m.layout || !m.layout.delta) return null;
+    if (!m.views || !m.views.length) return null;
+    if (m.layout.name === 'pre-paginated') return null;
+    if (m.settings && m.settings.axis !== 'horizontal') return null;
+    var delta = m.layout.delta;
+    var scrollWidth = m.container.scrollWidth;
+    if (!(scrollWidth > 0) || !(delta > 0)) return null;
+    var totalSteps = Math.max(1, Math.round(scrollWidth / delta));
+    var rtl = !!(m.settings && m.settings.direction === 'rtl');
+    var rtlDefault = rtl && !!(m.settings && m.settings.rtlScrollType === 'default');
+    var rawLeft = m.container.scrollLeft;
+    var curStep;
+    if (!rtl) curStep = Math.round(rawLeft / delta);
+    else if (rtlDefault) curStep = Math.round((scrollWidth - delta - rawLeft) / delta);
+    else curStep = Math.round(-rawLeft / delta);
+    curStep = Math.max(0, Math.min(totalSteps - 1, curStep));
+    return {
+      delta: delta,
+      scrollWidth: scrollWidth,
+      totalSteps: totalSteps,
+      curStep: curStep,
+      rtl: rtl,
+      rtlDefault: rtlDefault
+    };
+  }
+
+  function scrollToStep(m, hm, step) {
+    var clamped = Math.max(0, Math.min(hm.totalSteps - 1, step));
+    var offset = Math.min(clamped * hm.delta, Math.max(0, hm.scrollWidth - hm.delta));
+    if (!hm.rtl) m.scrollTo(offset, 0, true);
+    else if (hm.rtlDefault) m.scrollTo(Math.max(0, hm.scrollWidth - hm.delta - offset), 0, true);
+    else m.scrollTo(-offset, 0, true);
+    m.scrollLeft = m.container.scrollLeft;
+  }
+
+  function displayedPagesFor(loc) {
+    var m = rendition && rendition.manager;
+    var hm = horizontalMetrics(m);
+    if (hm) {
+      var divisor = (m.layout && m.layout.divisor) || 1;
+      var total = hm.totalSteps * divisor;
+      var start = Math.min(total, hm.curStep * divisor + 1);
+      var end = Math.min(total, start + divisor - 1);
+      return { start: start, end: end, total: total };
+    }
+    var ds = loc && loc.start && loc.start.displayed;
+    var de = loc && loc.end && loc.end.displayed;
+    if (ds && ds.total) {
+      var s = ds.page || 1;
+      var e = (de && de.page && de.page >= s) ? de.page : s;
+      return { start: s, end: Math.min(ds.total, e), total: ds.total };
+    }
+    return null;
+  }
+
   function percentageFor(loc) {
     var cfi = loc.start.cfi;
     if (locationsReady) {
@@ -57,8 +127,8 @@
       if (typeof p === 'number' && !isNaN(p)) return Math.round(p * 1000) / 10;
     }
     var idx = loc.start.index || 0;
-    var d = loc.start.displayed;
-    var within = (d && d.total) ? Math.max(0, d.page - 1) / d.total : 0;
+    var d = displayedPagesFor(loc);
+    var within = (d && d.total) ? Math.max(0, d.start - 1) / d.total : 0;
     return Math.round(((idx + within) / spineCount) * 1000) / 10;
   }
 
@@ -70,8 +140,11 @@
    */
   function pageLabelFor(loc) {
     try {
-      var d = loc.start.displayed;
-      if (d && d.total) return 'Page ' + d.page + ' of ' + d.total + ' in section';
+      var d = displayedPagesFor(loc);
+      if (d && d.total) {
+        var span = d.end > d.start ? ('Pages ' + d.start + '–' + d.end) : ('Page ' + d.start);
+        return span + ' of ' + d.total + ' in section';
+      }
     } catch (e) { /* label is cosmetic */ }
     return '';
   }
@@ -129,7 +202,20 @@
   function goNext() {
     return enqueue(function () {
       if (!rendition) return;
-      return afterRelocated(function () { rendition.next(); });
+      var m = rendition.manager;
+      var hm = horizontalMetrics(m);
+      if (!hm || typeof m.scrollTo !== 'function') {
+        return afterRelocated(function () { rendition.next(); });
+      }
+      if (hm.curStep + 1 < hm.totalSteps) {
+        scrollToStep(m, hm, hm.curStep + 1);
+        return afterRelocated(function () { rendition.reportLocation(); });
+      }
+      var curView = m.views && m.views.last && m.views.last();
+      var cur = (curView && curView.section) || (lastLoc && lastLoc.start && book.spine.get(lastLoc.start.cfi));
+      var nextSec = cur && cur.next && cur.next();
+      if (!nextSec) return;
+      return afterRelocated(function () { rendition.display(nextSec.href).catch(fail); });
     });
   }
 
@@ -157,28 +243,38 @@
   }
 
   /*
-   * Going back. Inside a section epub.js's own prev() is right. From the
-   * first page of a section its prev() loads the previous section and scrolls
-   * to the end in the same tick using a stale width, so do it in steps: show
-   * the previous section (silently), wait for its layout to settle, scroll
-   * to its true last page, then report once. Whether we are on the first
-   * page comes from the live scroll position, not the last reported
+   * Going back. Inside a horizontal paginated section, snap directly to
+   * (curStep - 1) * delta so sub-pixel drift never accumulates across turns.
+   * From the first page of a section epub.js's prev() loads the previous
+   * section and scrolls to the end in the same tick using a stale width, so do
+   * it in steps: show the previous section (silently), wait for its layout to
+   * settle, scroll to its true last page, then report once. Whether we are on
+   * the first page comes from the live scroll position, not the last reported
    * location, which can lag a turn behind or claim page 1 spuriously.
    */
   function goPrev() {
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
+      var hm = horizontalMetrics(m);
+      if (hm && hm.curStep > 0 && typeof m.scrollTo === 'function') {
+        scrollToStep(m, hm, hm.curStep - 1);
+        return afterRelocated(function () { rendition.reportLocation(); });
+      }
       var rtl = !!(m && m.settings && m.settings.direction === 'rtl');
       var atSectionStart;
-      if (m && m.container && !rtl) {
+      if (hm) {
+        atSectionStart = true;
+      } else if (m && m.container && !rtl) {
         atSectionStart = m.container.scrollLeft <= 1;
       } else {
         var d = lastLoc && lastLoc.start && lastLoc.start.displayed;
         atSectionStart = !d || d.page <= 1;
       }
-      var cur = lastLoc && lastLoc.start && book.spine.get(lastLoc.start.cfi);
+      var curView = m && m.views && m.views.first && m.views.first();
+      var cur = (curView && curView.section) || (lastLoc && lastLoc.start && book.spine.get(lastLoc.start.cfi));
       var prevSec = atSectionStart && cur && cur.prev && cur.prev();
+      if (hm && !prevSec) return;
       if (!atSectionStart || !prevSec) {
         return afterRelocated(function () { rendition.prev(); });
       }
@@ -190,7 +286,10 @@
       if (viewer) viewer.style.opacity = '0';
       return rendition.display(prevSec.href).then(settled).then(function () {
         var mm = rendition.manager;
-        if (mm && mm.container && typeof mm.scrollTo === 'function' && mm.layout) {
+        var h = horizontalMetrics(mm);
+        if (h && typeof mm.scrollTo === 'function') {
+          scrollToStep(mm, h, h.totalSteps - 1);
+        } else if (mm && mm.container && typeof mm.scrollTo === 'function' && mm.layout) {
           if (!rtl) mm.scrollTo(mm.container.scrollWidth - mm.layout.delta, 0, true);
           else if (mm.settings.rtlScrollType === 'default') mm.scrollTo(0, 0, true);
           else mm.scrollTo(-1 * mm.container.scrollWidth + mm.layout.delta, 0, true);

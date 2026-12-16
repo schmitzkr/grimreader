@@ -68,7 +68,7 @@ layer, playback service).
 
 ## Building locally
 
-JDK 21 at `JAVA_HOME`; Android SDK with platform 36 in `local.properties`
+JDK 21 at `JAVA_HOME`; Android SDK with platform 37.1 in `local.properties`
 (`sdk.dir=`) or `ANDROID_HOME`. The repo's `gradle.properties` is sized for
 CI (the release build's R8 pass needs a 3 GB heap; 1 GB fails it). The dev
 box has 3.8 GB of RAM and an uncapped Gradle build has crashed it, so it

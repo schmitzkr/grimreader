@@ -1,17 +1,24 @@
 package com.schmitzkr.grimreader.reader
 
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.schmitzkr.grimreader.data.ComicFit
 import com.schmitzkr.grimreader.ui.reader.PageZoomState
 import com.schmitzkr.grimreader.ui.reader.canPan
 import com.schmitzkr.grimreader.ui.reader.fitSize
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PageFitTest {
     private val phone = IntSize(1000, 2000)
 
@@ -66,5 +73,40 @@ class PageFitTest {
         assertFalse(p.overflows)
         assertNull(p.stepTarget(forward = true))
         assertNull(p.stepTarget(forward = false))
+    }
+
+    /** Runs frames 16 ms apart until every animation has settled. */
+    private fun TestScope.settle(clock: BroadcastFrameClock, from: Int = 0) {
+        for (i in from until from + 300) {
+            clock.sendFrame(i * 16_000_000L)
+            runCurrent()
+        }
+    }
+
+    @Test fun `a quick second step replaces the first and goes on from its target`() = runTest {
+        val clock = BroadcastFrameClock()
+        val p = page(ComicFit.WIDTH, IntSize(1000, 8000)) // from 3000 down to -3000
+        val first = launch(clock) { p.step(forward = true) }
+        runCurrent()
+        repeat(3) { clock.sendFrame(it * 16_000_000L); runCurrent() }
+        assertTrue(first.isActive)
+        val second = launch(clock) { p.step(forward = true) }
+        runCurrent()
+        assertTrue(first.isCancelled)
+        settle(clock, from = 3)
+        assertTrue(second.isCompleted && !second.isCancelled)
+        assertEquals(3000f - 2 * 1700f, p.offset.y, 0.5f) // two whole steps
+    }
+
+    @Test fun `a drag stops the step under way`() = runTest {
+        val clock = BroadcastFrameClock()
+        val p = page(ComicFit.WIDTH, IntSize(1000, 8000))
+        val step = launch(clock) { p.step(forward = true) }
+        runCurrent()
+        repeat(3) { clock.sendFrame(it * 16_000_000L); runCurrent() }
+        p.set(1f, Offset(0f, 500f))
+        settle(clock, from = 3)
+        assertTrue(step.isCancelled)
+        assertEquals(500f, p.offset.y, 0f)
     }
 }

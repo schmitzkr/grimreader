@@ -28,6 +28,9 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import com.schmitzkr.grimreader.data.ComicFit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -74,6 +77,9 @@ class PageZoomState(
     var image by mutableStateOf<IntSize?>(null)
         private set
     private var pending: Boolean? = atEnd
+    /** The step under way, and where it is heading. */
+    private var stepping: Job? = null
+    private var goal: Offset? = null
 
     /** The page's size at 1×. */
     val content: IntSize get() = image?.let { fitSize(fit, it, box) } ?: box
@@ -87,7 +93,9 @@ class PageZoomState(
     fun clamp(o: Offset, s: Float = scale): Offset =
         Offset(o.x.coerceIn(-maxX(s), maxX(s)), o.y.coerceIn(-maxY(s), maxY(s)))
 
+    /** Moves the page by hand; a step still under way gives way to it. */
     fun set(s: Float, o: Offset) {
+        stopStep()
         scale = s
         offset = clamp(o, s)
     }
@@ -114,6 +122,7 @@ class PageZoomState(
 
     private fun applyPending() {
         val end = pending ?: return
+        stopStep()
         if (box == IntSize.Zero || image == null) return
         pending = null
         offset = edge(end)
@@ -129,14 +138,37 @@ class PageZoomState(
      * Moves most of a screen on through the page in reading order: down, then
      * across to the top of the next column; back is the reverse. False when
      * the page has no further to go that way, so the caller turns the page.
+     *
+     * A step taken while another is under way replaces it (the earlier call
+     * is cancelled) and carries on from where that one was heading, so quick
+     * taps each count for a full step.
      */
     suspend fun step(forward: Boolean): Boolean {
-        val target = stepTarget(forward) ?: return false
-        animate(Offset.VectorConverter, offset, target) { v, _ -> offset = clamp(v) }
+        val target = stepTarget(forward, from = goal ?: offset) ?: return false
+        stopStep()
+        coroutineScope {
+            val job = coroutineContext.job
+            stepping = job
+            goal = target
+            try {
+                animate(Offset.VectorConverter, offset, target) { v, _ -> offset = clamp(v) }
+            } finally {
+                if (stepping === job) {
+                    stepping = null
+                    goal = null
+                }
+            }
+        }
         return true
     }
 
-    internal fun stepTarget(forward: Boolean): Offset? {
+    private fun stopStep() {
+        stepping?.cancel()
+        stepping = null
+        goal = null
+    }
+
+    internal fun stepTarget(forward: Boolean, from: Offset = offset): Offset? {
         if (box == IntSize.Zero) return null
         val mx = maxX()
         val my = maxY()
@@ -147,16 +179,16 @@ class PageZoomState(
         // Forward ends where the last column is in view: x at -mx (at +mx reading right to left).
         return if (forward) {
             when {
-                offset.y > -my + 0.5f -> Offset(offset.x, max(offset.y - dy, -my))
-                abs(offset.x - (if (rtl) mx else -mx)) > 0.5f ->
-                    Offset((offset.x + across * dx).coerceIn(-mx, mx), my)
+                from.y > -my + 0.5f -> Offset(from.x, max(from.y - dy, -my))
+                abs(from.x - (if (rtl) mx else -mx)) > 0.5f ->
+                    Offset((from.x + across * dx).coerceIn(-mx, mx), my)
                 else -> null
             }
         } else {
             when {
-                offset.y < my - 0.5f -> Offset(offset.x, min(offset.y + dy, my))
-                abs(offset.x - (if (rtl) -mx else mx)) > 0.5f ->
-                    Offset((offset.x - across * dx).coerceIn(-mx, mx), 0f - my)
+                from.y < my - 0.5f -> Offset(from.x, min(from.y + dy, my))
+                abs(from.x - (if (rtl) -mx else mx)) > 0.5f ->
+                    Offset((from.x - across * dx).coerceIn(-mx, mx), 0f - my)
                 else -> null
             }
         }

@@ -422,7 +422,11 @@ fun PageReaderScreen(
         }
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
+        val claim = Any()
+        systemBarsOwner.claim(claim)
         onDispose {
+            // Another comic opened from the series buttons has set the bars up for itself by now.
+            if (!systemBarsOwner.release(claim)) return@onDispose
             (view.context as? Activity)?.window?.let { window ->
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.show(WindowInsetsCompat.Type.systemBars())
@@ -654,6 +658,9 @@ fun PageReaderScreen(
     }
 }
 
+/** The comic or PDF reader the system bars are currently set up for. */
+private val systemBarsOwner = LatestOwner()
+
 private val invert = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
@@ -681,8 +688,13 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
     if (zoom.fit == ComicFit.SCREEN) {
         // With trim the plain border is cut as the page decodes (see MarginTrim); the
         // trimmed page is cached under its own key, so toggling costs one pass per page.
-        val model: Any = remember(url, trim) {
-            if (!trim) url else ImageRequest.Builder(context).data(url).transformations(TrimMarginsTransformation.All).build()
+        val screen = zoom.box
+        if (trim && screen == IntSize.Zero) return
+        val model: Any = remember(url, trim, screen) {
+            if (!trim) url else ImageRequest.Builder(context).data(url)
+                .size(CoilSize(decodeSide(screen.width, trim = true), decodeSide(screen.height, trim = true)))
+                .transformations(TrimMarginsTransformation.All)
+                .build()
         }
         AsyncImage(model = model, contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         return
@@ -693,10 +705,16 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
         val b = ImageRequest.Builder(context).data(url)
         if (trim) b.transformations(TrimMarginsTransformation.All)
         when (zoom.fit) {
-            // The other side follows from the image; the caps keep a tall or wide
+            // The other side follows from the image; the limits keep a tall or wide
             // page sharp without letting it outgrow what a canvas will draw.
-            ComicFit.WIDTH -> b.size(CoilSize(Dimension(box.width), Dimension.Undefined)).maxBitmapSize(CoilSize(16384, 16384))
-            ComicFit.HEIGHT -> b.size(CoilSize(Dimension.Undefined, Dimension(box.height))).maxBitmapSize(CoilSize(8192, 16384))
+            ComicFit.WIDTH -> {
+                val w = decodeSide(box.width, trim)
+                b.size(CoilSize(Dimension(w), Dimension.Undefined)).maxBitmapSize(CoilSize(w, otherSideLimit(w)))
+            }
+            ComicFit.HEIGHT -> {
+                val h = decodeSide(box.height, trim)
+                b.size(CoilSize(Dimension.Undefined, Dimension(h))).maxBitmapSize(CoilSize(otherSideLimit(h, maxSide = 8192), h))
+            }
             else -> b.size(CoilSize.ORIGINAL)
         }
         b.build()

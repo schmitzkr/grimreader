@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -45,6 +47,7 @@ import coil3.size.Size
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Webtoon mode: every page of a comic stacked into one continuous vertical
@@ -82,7 +85,10 @@ fun WebtoonStrip(
     val toggleChrome by rememberUpdatedState(onToggleChrome)
     // Width / height of each page once it has loaded, so a page scrolled away
     // and back keeps its height and the strip never jumps under the reader.
-    val ratios = remember(urls, trim) { mutableStateMapOf<Int, Float>() }
+    // Kept when trim is switched: each page's old height stands until its new one is known.
+    val ratios = remember(urls) { mutableStateMapOf<Int, Float>() }
+    // Counts jumps, after which a page is no longer one scrolled up to.
+    var jumps by remember { mutableIntStateOf(0) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -101,6 +107,7 @@ fun WebtoonStrip(
     LaunchedEffect(jumpTo) {
         val target = jumpTo ?: return@LaunchedEffect
         list.scrollToItem(target.coerceIn(0, (urls.size - 1).coerceAtLeast(0)))
+        jumps++
         onJumped()
     }
 
@@ -195,14 +202,20 @@ fun WebtoonStrip(
         ) {
             items(urls.size, key = { it }) { index ->
                 val url = urls[index]
-                val request = remember(url, width, trim) {
+                val decodeWidth = decodeSide(width, trim)
+                // Whether the page came in above the one on screen, so it is being read
+                // into from its bottom: a page is composed as it nears the screen.
+                val fromBelow = remember(jumps) {
+                    Snapshot.withoutReadObservation { index < list.firstVisibleItemIndex }
+                }
+                val request = remember(url, decodeWidth, trim) {
                     ImageRequest.Builder(context)
                         .data(url)
                         .apply { if (trim) transformations(TrimMarginsTransformation.Sides) }
                         // Decoded to the screen width; strip pages are far taller than
                         // the default 4096 px cap, which would leave them blurred.
-                        .size(Size(Dimension(width), Dimension.Undefined))
-                        .maxBitmapSize(Size(STRIP_MAX_BITMAP, STRIP_MAX_BITMAP))
+                        .size(Size(Dimension(decodeWidth), Dimension.Undefined))
+                        .maxBitmapSize(Size(decodeWidth, otherSideLimit(decodeWidth)))
                         .build()
                 }
                 val ratio = ratios[index]
@@ -212,7 +225,21 @@ fun WebtoonStrip(
                     contentScale = ContentScale.FillWidth,
                     onSuccess = { s ->
                         val img = s.result.image
-                        if (img.width > 0 && img.height > 0) ratios[index] = img.width.toFloat() / img.height
+                        if (img.width > 0 && img.height > 0) {
+                            val loaded = img.width.toFloat() / img.height
+                            // Launched, as a cached image can report in the middle of the list's own layout.
+                            scope.launch {
+                                val sized = ratios[index] != null
+                                val oldHeight = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size
+                                ratios[index] = loaded
+                                // Only the page across the top of the screen moves what is on it by growing.
+                                if (oldHeight != null && index == list.firstVisibleItemIndex) {
+                                    val at = list.firstVisibleItemScrollOffset
+                                    val to = stripOffsetAfterResize(at, oldHeight, (width / loaded).roundToInt(), sized, fromBelow)
+                                    if (to != at) list.requestScrollToItem(index, to)
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -229,11 +256,26 @@ fun stripCurrentPage(firstVisible: Int, canScrollForward: Boolean, count: Int): 
     return if (canScrollForward) firstVisible.coerceIn(0, count - 1) else count - 1
 }
 
+/**
+ * Where the strip should sit in its topmost page when that page's height
+ * changes from [oldHeight] to [newHeight], given it was scrolled [offset]
+ * px into it.
+ *
+ * A page that had not loaded stood in at one screen tall. Reached from
+ * below, what is on screen hangs from its bottom edge, so that edge is kept
+ * still; otherwise the reader would be thrown back by the page's whole
+ * height. Reached from above, its top is kept still instead, or the part
+ * not yet read would be skipped. A page that was already [sized] (its
+ * margins have just been trimmed, or put back) keeps the same part of the
+ * picture in view.
+ */
+fun stripOffsetAfterResize(offset: Int, oldHeight: Int, newHeight: Int, sized: Boolean, fromBelow: Boolean): Int = when {
+    offset <= 0 || oldHeight <= 0 -> offset
+    sized -> (offset.toFloat() * newHeight / oldHeight).roundToInt()
+    // Negative when the page turns out shorter than what was on screen of it: the one above then shows too.
+    fromBelow -> offset + newHeight - oldHeight
+    else -> offset
+}
+
 /** How much of a screen an edge tap or volume key scrolls: a little overlap keeps the reader's place. */
 private const val STRIP_STEP = 0.85f
-
-/**
- * Largest decoded strip page side. At a 1440 px wide screen a 16384 px tall
- * page is ~94 MB, just inside what a hardware canvas will draw.
- */
-private const val STRIP_MAX_BITMAP = 16384

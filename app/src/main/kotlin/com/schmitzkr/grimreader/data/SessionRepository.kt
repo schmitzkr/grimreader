@@ -87,7 +87,7 @@ class SessionRepository @Inject constructor(
     /** Posts one session; a transport failure counts as a retry, never as an answer. */
     private suspend fun post(session: ReadingSession): SaveOutcome = try {
         val body = json.encodeToJsonElement(ReadingSession.serializer(), session).jsonObject
-        saveOutcome(clients.current().api.createReadingSession(body).code()).also {
+        saveOutcome(clients.current().api.createReadingSession(body)).also {
             if (it == SaveOutcome.REJECTED) Log.w(TAG, "Session for book ${session.bookId} refused by the server, dropped")
         }
     } catch (e: CancellationException) {

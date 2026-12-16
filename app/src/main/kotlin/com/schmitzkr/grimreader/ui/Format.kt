@@ -41,7 +41,7 @@ fun formatSpeed(speed: Float): String {
 /** One line a person can act on, instead of a stack trace. */
 fun friendlyError(error: Throwable): String = when (error) {
     is HttpException -> when (error.code()) {
-        401 -> "Your session has expired. Please sign in again."
+        401 -> "The server did not accept your session. Check your connection or VPN, and sign in again if this continues."
         403 -> "You do not have permission to do that."
         404 -> "Not found on the server."
         429 -> "Too many requests. Try again in a moment."

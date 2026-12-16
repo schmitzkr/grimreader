@@ -232,7 +232,7 @@ class AuthRepository @Inject constructor(
 /** A plain `http` address for a host outside the local network: never accepted. */
 class RefusedInsecureServerException(host: String? = null) : IllegalArgumentException(
     "Plain http is only allowed for servers on your own network or tailnet (a local or Tailscale IP address, " +
-        "localhost, or a .local, .lan, .home, .internal or .ts.net name), and ${host?.let { "\"$it\" is not one" } ?: "this address is not one"}. " +
+        "localhost, or a .local, .lan, .home, .internal, .fritz.box or .ts.net name), and ${host?.let { "\"$it\" is not one" } ?: "this address is not one"}. " +
         "Use https:// for this server; on Tailscale, `tailscale serve` gives it an https:// .ts.net address.",
 )
 

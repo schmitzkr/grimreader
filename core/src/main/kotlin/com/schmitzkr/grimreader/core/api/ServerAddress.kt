@@ -17,8 +17,9 @@ enum class ServerSecurity {
  * only ever acceptable on a network the user controls: `localhost`, a
  * literal private/link-local IPv4 address (10/8, 172.16/12, 192.168/16,
  * 169.254/16, 127/8), a Tailscale address (100.64/10, fd7a:115c:a1e0::/48
- * or a `.ts.net` name; the tunnel itself is encrypted) or a name under
- * `.local`, `.lan`, `.home`, `.internal` or `.home.arpa`.
+ * or a `.ts.net` name; the tunnel itself is encrypted), a name under
+ * `.local`, `.lan`, `.home`, `.internal` or `.home.arpa`, or `fritz.box`
+ * and names under it (the default local domain of FRITZ!Box routers).
  */
 fun classifyServerUrl(url: String): ServerSecurity {
     val scheme = url.substringBefore("://", "").lowercase()
@@ -31,7 +32,7 @@ fun classifyServerUrl(url: String): ServerSecurity {
 fun isLocalNetworkHost(host: String): Boolean {
     val h = host.trim().trimEnd('.').lowercase()
     if (h.isEmpty()) return false
-    if (h == "localhost") return true
+    if (h == "localhost" || h == FRITZ_BOX) return true
     if (LOCAL_SUFFIXES.any { h.endsWith(it) }) return true
     if (':' in h) return isTailscaleIpv6(h)
     val octets = h.split('.')
@@ -71,7 +72,10 @@ private fun isTailscaleIpv6(h: String): Boolean {
     return full[0] == 0xfd7a && full[1] == 0x115c && full[2] == 0xa1e0
 }
 
-private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net")
+/** Only this one name: `.box` itself is a public top-level domain. */
+private const val FRITZ_BOX = "fritz.box"
+
+private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net", ".$FRITZ_BOX")
 
 /**
  * The host of an http(s) URL, without userinfo, brackets, port or path; null

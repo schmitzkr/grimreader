@@ -1,9 +1,13 @@
 package com.schmitzkr.grimreader.core
 
 import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.core.model.PageProgress
+import com.schmitzkr.grimreader.core.series.canContinue
 import com.schmitzkr.grimreader.core.series.seriesNeighbours
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeriesNeighboursTest {
@@ -67,5 +71,12 @@ class SeriesNeighboursTest {
         val books = listOf(vol(2, 2.0, series = "Saga"), vol(3, 3.0, series = "  saga "))
         assertEquals(3L, seriesNeighbours(books[0], books).next?.id)
         assertNull(seriesNeighbours(vol(2, 2.0, series = " "), books).next)
+    }
+
+    @Test fun `continue is offered only for a book read part of the way`() {
+        assertTrue(canContinue(PageProgress(page = 12, percentage = 40.0)))
+        assertFalse(canContinue(null)) // never opened
+        assertFalse(canContinue(PageProgress(page = 1, percentage = 2.0))) // still on the first page
+        assertFalse(canContinue(PageProgress(page = 30, percentage = 100.0))) // finished
     }
 }

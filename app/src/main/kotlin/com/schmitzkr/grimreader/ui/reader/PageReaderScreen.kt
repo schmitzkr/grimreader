@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +105,7 @@ import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.schmitzkr.grimreader.core.series.SeriesNeighbours
+import com.schmitzkr.grimreader.core.series.canContinue
 import com.schmitzkr.grimreader.core.series.seriesNeighbours
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +144,8 @@ data class ReaderUiState(
     val optionsPerSeries: Boolean = false,
     /** Comics only: the comics either side of this one in its series, for the buttons on the first and last page. */
     val series: SeriesNeighbours = SeriesNeighbours(),
+    /** Comics only: whether the next comic in the series has a saved place to continue from. */
+    val nextHasPlace: Boolean = false,
     val night: Boolean = false,
     val exiting: Boolean = false,
     val syncError: String? = null,
@@ -171,10 +176,14 @@ class PageReaderViewModel @Inject constructor(
     private var saver: PageProgressSaver? = null
     private var pdf: PdfPages? = null
 
-    fun start(bookId: Long, format: PageFormat) {
+    private var fromStart = false
+
+    /** [fromStart] opens at the first page whatever the saved place ("Start next in series"). */
+    fun start(bookId: Long, format: PageFormat, fromStart: Boolean = false) {
         if (this.bookId == bookId) return
         this.bookId = bookId
         this.format = format
+        this.fromStart = fromStart
         viewModelScope.launch { load() }
     }
 
@@ -217,7 +226,7 @@ class PageReaderViewModel @Inject constructor(
             }
             if (format == PageFormat.PDF) pageNumbers = (1..source.count).toList()
             val progress = runCatching { books.pageProgress(bookId, format) }.getOrNull()
-            val initial = when (format) {
+            val initial = if (fromStart) 0 else when (format) {
                 PageFormat.CBX -> progress?.let { pageNumbers.indexOf(it.page).takeIf { i -> i >= 0 } } ?: 0
                 PageFormat.PDF -> ((progress?.page ?: 1) - 1).coerceIn(0, (source.count - 1).coerceAtLeast(0))
             }
@@ -253,7 +262,18 @@ class PageReaderViewModel @Inject constructor(
                     downloads.downloadedIds().mapNotNull { id -> downloads.record(id)?.takeIf { it.kind == PageFormat.CBX.bookType }?.book }
                 }
             }
-            state.update { it.copy(series = seriesNeighbours(book, inSeries)) }
+            val neighbours = seriesNeighbours(book, inSeries)
+            state.update { it.copy(series = neighbours) }
+            // Its saved place decides whether "Continue" stands beside "Start".
+            val next = neighbours.next ?: return@launch
+            val place = try {
+                books.pageProgress(next.id, PageFormat.CBX)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            state.update { it.copy(nextHasPlace = canContinue(place)) }
         }
     }
 
@@ -349,11 +369,13 @@ fun PageReaderScreen(
     bookId: Long,
     format: PageFormat,
     onBack: () -> Unit,
-    /** Opens another comic in place of this one, for the series buttons. */
-    onOpenComic: (Long) -> Unit = {},
+    /** Opens at the first page whatever the saved place. */
+    fromStart: Boolean = false,
+    /** Opens another comic in place of this one, for the series buttons; at its first page with `fromStart`. */
+    onOpenComic: (id: Long, fromStart: Boolean) -> Unit = { _, _ -> },
     vm: PageReaderViewModel = hiltViewModel(key = "reader-${format.name}-$bookId"),
 ) {
-    LaunchedEffect(bookId, format) { vm.start(bookId, format) }
+    LaunchedEffect(bookId, format) { vm.start(bookId, format, fromStart) }
     val state by vm.state.collectAsStateWithLifecycle()
     var chrome by remember { mutableStateOf(true) }
     var options by remember { mutableStateOf(false) }
@@ -526,16 +548,22 @@ fun PageReaderScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AnimatedVisibility(visible = chrome && (previousInSeries != null || nextInSeries != null), enter = fadeIn(), exit = fadeOut()) {
-                ReaderBar(Modifier.fillMaxWidth()) {
-                    previousInSeries?.let { b ->
-                        SeriesButton(b, next = false, modifier = Modifier.weight(1f)) { vm.exit { onOpenComic(b.id) } }
+            AnimatedVisibility(visible = chrome && previousInSeries != null, enter = fadeIn(), exit = fadeOut()) {
+                previousInSeries?.let { b ->
+                    SeriesBar(b, next = false) {
+                        TextButton(onClick = { vm.exit { onOpenComic(b.id, false) } }) { Text("Open") }
                     }
-                    if (previousInSeries == null) Spacer(Modifier.weight(1f))
-                    nextInSeries?.let { b ->
-                        SeriesButton(b, next = true, modifier = Modifier.weight(1f)) { vm.exit { onOpenComic(b.id) } }
+                }
+            }
+            AnimatedVisibility(visible = chrome && nextInSeries != null, enter = fadeIn(), exit = fadeOut()) {
+                nextInSeries?.let { b ->
+                    SeriesBar(b, next = true) {
+                        // Start always; Continue too when it has been read part of the way.
+                        TextButton(onClick = { vm.exit { onOpenComic(b.id, true) } }) { Text("Start") }
+                        if (state.nextHasPlace) {
+                            FilledTonalButton(onClick = { vm.exit { onOpenComic(b.id, false) } }) { Text("Continue") }
+                        }
                     }
-                    if (nextInSeries == null) Spacer(Modifier.weight(1f))
                 }
             }
             AnimatedVisibility(visible = chrome && source != null && source.count > 1, enter = fadeIn(), exit = fadeOut()) {
@@ -687,21 +715,22 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
     )
 }
 
-/** "Previous" or "Next" in the series, with the book's number and title. */
+/** A bar naming the previous or next comic in the series (number and title), with its [actions] at the end. */
 @Composable
-private fun SeriesButton(book: Book, next: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SeriesBar(book: Book, next: Boolean, actions: @Composable RowScope.() -> Unit) {
     val number = book.seriesNumber?.let { n -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }
     val label = listOfNotNull(number?.let { "#$it" }, book.title.takeIf { it.isNotBlank() }).joinToString(" · ")
-    TextButton(onClick = onClick, modifier = modifier) {
-        if (!next) Icon(Icons.Rounded.SkipPrevious, contentDescription = null)
-        Column(
-            Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
-            horizontalAlignment = if (next) Alignment.End else Alignment.Start,
-        ) {
+    ReaderBar(Modifier.fillMaxWidth()) {
+        Icon(
+            if (next) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
+            contentDescription = null,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(if (next) "Next in series" else "Previous in series", style = MaterialTheme.typography.labelSmall)
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (next) Icon(Icons.Rounded.SkipNext, contentDescription = null)
+        actions()
     }
 }
 

@@ -2,6 +2,7 @@ package com.schmitzkr.grimreader.core.series
 
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.PageFormat
+import com.schmitzkr.grimreader.core.model.PageProgress
 
 /** The books either side of one in its series; null on a side with none to offer. */
 data class SeriesNeighbours(val previous: Book? = null, val next: Book? = null)
@@ -44,5 +45,14 @@ fun seriesNeighbours(current: Book, seriesBooks: Iterable<Book>): SeriesNeighbou
         next = comicAt(numbers.filter { it > number }.minOrNull()),
     )
 }
+
+/**
+ * Whether a book's saved place is worth a "Continue" beside "Start": it has
+ * been read past its first page and not to its end. Unread, the two would
+ * open the same way; finished, it would reopen on its last page, when
+ * starting over is the only sensible way back in.
+ */
+fun canContinue(progress: PageProgress?): Boolean =
+    progress != null && progress.page > 1 && progress.percentage < 100.0
 
 private fun String?.seriesKey(): String? = this?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }

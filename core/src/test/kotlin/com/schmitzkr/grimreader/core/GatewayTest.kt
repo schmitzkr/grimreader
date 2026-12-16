@@ -2,10 +2,12 @@ package com.schmitzkr.grimreader.core
 
 import com.schmitzkr.grimreader.core.api.GrimmoryClient
 import com.schmitzkr.grimreader.core.api.SaveOutcome
+import com.schmitzkr.grimreader.core.api.ServerProgress
 import com.schmitzkr.grimreader.core.api.Session
 import com.schmitzkr.grimreader.core.api.SessionEvents
 import com.schmitzkr.grimreader.core.api.SessionStore
 import com.schmitzkr.grimreader.core.api.saveOutcome
+import com.schmitzkr.grimreader.core.api.serverProgress
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Headers.Companion.headersOf
@@ -114,6 +116,24 @@ class GatewayTest {
         )
         assertEquals(SaveOutcome.RETRY, refused("<html>Forbidden</html>"))
         assertEquals(SaveOutcome.RETRY, refused(""))
+    }
+
+    @Test
+    fun `only the server's own 404 means there is no position`() {
+        fun notFound(body: String) =
+            serverProgress(Response.error<JsonObject>(404, body.toResponseBody("text/plain".toMediaType())))
+        assertEquals(
+            ServerProgress.None,
+            notFound("""{"status":404,"message":"Book not found","timestamp":"2026-12-16T10:00:00"}"""),
+        )
+        assertEquals(ServerProgress.Unreachable, notFound("404 page not found"))
+        assertEquals(ServerProgress.Unreachable, notFound(""))
+    }
+
+    @Test
+    fun `a position from the server is found`() {
+        val body = JsonObject(emptyMap())
+        assertEquals(ServerProgress.Found(body), serverProgress(Response.success(body)))
     }
 
     @Test

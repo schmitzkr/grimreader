@@ -36,6 +36,17 @@ sealed interface ServerProgress {
 }
 
 /**
+ * What a `GET /progress` answer says. A 404 means "no position" only when
+ * the server itself sent it (see [isServerRefusal]); a gateway's own 404
+ * says nothing about the book, so the remembered position must survive it.
+ */
+fun serverProgress(response: Response<JsonObject>): ServerProgress = when {
+    response.isSuccessful -> response.body()?.let { ServerProgress.Found(it) } ?: ServerProgress.None
+    response.code() == 404 && isServerRefusal(404, response.errorBody()?.string()) -> ServerProgress.None
+    else -> ServerProgress.Unreachable
+}
+
+/**
  * Which position to open at. A pending local save is the newest truth;
  * otherwise the server's answer is, its body or nothing when it says it
  * has none, and the remembered local copy stands in only while the server

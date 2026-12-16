@@ -103,8 +103,10 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val EPUB = "epub/{id}?file={file}"
     fun epub(id: Long, fileId: Long? = null) = "epub/$id" + (fileId?.let { "?file=$it" } ?: "")
-    const val READER = "reader/{format}/{id}"
-    fun reader(format: PageFormat, id: Long) = "reader/${format.name.lowercase()}/$id"
+    const val READER = "reader/{format}/{id}?start={start}"
+    /** [fromStart] opens at the first page whatever the saved place. */
+    fun reader(format: PageFormat, id: Long, fromStart: Boolean = false) =
+        "reader/${format.name.lowercase()}/$id" + if (fromStart) "?start=true" else ""
 }
 
 /** Picks the screen from the auth state; everything signed-in lives in [MainShell]. */
@@ -258,13 +260,22 @@ private fun MainShell(vm: RootViewModel) {
                 arguments = listOf(
                     navArgument("format") { type = NavType.StringType },
                     navArgument("id") { type = NavType.LongType },
+                    navArgument("start") { type = NavType.BoolType; defaultValue = false },
                 ),
             ) { entry ->
                 val format = PageFormat.valueOf(entry.arguments!!.getString("format")!!.uppercase())
                 PageReaderScreen(
                     bookId = entry.arguments!!.getLong("id"),
                     format = format,
+                    fromStart = entry.arguments!!.getBoolean("start"),
                     onBack = { nav.popBackStack() },
+                    // The next or previous comic in the series takes this reader's place,
+                    // so back still leads to wherever the first one was opened from.
+                    onOpenComic = { id, fromStart ->
+                        nav.navigate(Routes.reader(PageFormat.CBX, id, fromStart)) {
+                            popUpTo(Routes.READER) { inclusive = true }
+                        }
+                    },
                 )
             }
         }

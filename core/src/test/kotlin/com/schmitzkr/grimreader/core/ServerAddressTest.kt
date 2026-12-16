@@ -24,6 +24,20 @@ class ServerAddressTest {
     }
 
     @Test
+    fun `http to a FRITZ!Box local name needs confirmation`() {
+        listOf("http://fritz.box", "http://nas.fritz.box:6060", "http://NAS.Fritz.Box./path")
+            .forEach { assertEquals(it, ServerSecurity.InsecureLocal, c(it)) }
+    }
+
+    @Test
+    fun `look-alikes of fritz box and the rest of the box domain are refused`() {
+        listOf(
+            "http://evilfritz.box", "http://fritz.box.example.com", "http://books.box", "http://box",
+            "http://fritz.box@evil.com",
+        ).forEach { assertEquals(it, ServerSecurity.Refused, c(it)) }
+    }
+
+    @Test
     fun `http over Tailscale needs confirmation`() {
         listOf(
             "http://100.64.0.1:6060", "http://100.100.5.5", "http://100.127.255.254",

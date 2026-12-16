@@ -32,8 +32,9 @@ layer, playback service).
   is state (a `StateFlow<Boolean>`), not a one-shot event, set only by a
   refresh the server rejects while a session was present and cleared by
   the next stored session or a deliberate sign-out; a 401 to a bearer-less
-  request is never an expiry. `PersistedSessionStore` persists through one
-  ordered queue (`flush()` awaits it). Device-local state that belongs to
+  request is never an expiry, and neither is a 401/403 without Grimmory's
+  own error body (`isServerRefusal`), which is a gateway answering.
+  `PersistedSessionStore` persists through one ordered queue (`flush()` awaits it). Device-local state that belongs to
   one account on one server (progress store, queued reading sessions,
   downloads) is dropped by `AuthRepository.forgetDeviceState()` on sign-out
   and server change, and the stores refuse new entries while signed out.

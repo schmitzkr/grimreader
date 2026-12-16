@@ -80,7 +80,7 @@ class ProgressStore @Inject constructor(
 
     /** Sends one body; a transport failure counts as a retry, never as an answer. */
     private suspend fun push(bookId: Long, body: JsonObject): SaveOutcome = try {
-        saveOutcome(clients.current().api.updateProgress(bookId, body).code()).also {
+        saveOutcome(clients.current().api.updateProgress(bookId, body)).also {
             if (it == SaveOutcome.REJECTED) Log.w(TAG, "Progress save for book $bookId refused by the server, not retried")
         }
     } catch (e: CancellationException) {

@@ -5,6 +5,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # Hilt 2.61 cannot read Kotlin 2.5 metadata; remove once it can (#247).
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions: [">=2.5.0"]
+      - dependency-name: "org.jetbrains.kotlin:*"
+        versions: [">=2.5.0"]
     groups:
       minor-and-patch:
         update-types:

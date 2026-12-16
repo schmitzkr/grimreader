@@ -40,24 +40,33 @@ fun SelectionBar(busy: Boolean, onHighlight: () -> Unit, onNote: () -> Unit, mod
     }
 }
 
-/** One highlight: its text, an editable note, and delete. Stays open with [error] when a change fails. */
+/**
+ * One highlight's text and an editable note. [onDelete] is null for a draft, which is not
+ * saved yet. Stays open with [error] when a change fails.
+ *
+ * The note's state is keyed by [position] (the CFI), not an id, so what was typed survives a
+ * draft turning into its saved highlight when only the note failed to save.
+ */
 @Composable
 fun HighlightDialog(
-    highlight: Highlight,
+    title: String,
+    text: String,
+    position: String,
+    initialNote: String,
     busy: Boolean,
     error: String?,
     onSave: (String) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    var note by rememberSaveable(highlight.id) { mutableStateOf(highlight.note.orEmpty()) }
+    var note by rememberSaveable(position) { mutableStateOf(initialNote) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Highlight") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    highlight.text,
+                    text,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
@@ -75,11 +84,13 @@ fun HighlightDialog(
         confirmButton = { TextButton(onClick = { onSave(note) }, enabled = !busy) { Text("Save") } },
         dismissButton = {
             Row {
-                TextButton(
-                    onClick = onDelete,
-                    enabled = !busy,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = onDelete,
+                        enabled = !busy,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Delete") }
+                }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },

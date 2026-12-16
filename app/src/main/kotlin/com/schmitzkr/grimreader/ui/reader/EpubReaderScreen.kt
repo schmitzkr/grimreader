@@ -55,8 +55,11 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,6 +86,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -144,6 +148,9 @@ data class TextSelection(val cfi: String, val text: String)
 private val READER_FOOTER_HEIGHT = 22.dp
 private const val CHROME_AUTO_HIDE_MS = 4_000L
 
+/** Screens narrower than this (dp) fold Highlights and Display into the top bar's menu. */
+private const val COMPACT_BAR_WIDTH_DP = 400
+
 data class EpubUiState(
     val loading: Boolean = true,
     val error: String? = null,
@@ -172,6 +179,8 @@ data class EpubUiState(
     val selection: TextSelection? = null,
     /** The highlight whose dialog is open. */
     val openHighlightId: Long? = null,
+    /** Selected text waiting for a note: saved as a highlight only when the note is saved. */
+    val noteDraft: TextSelection? = null,
     val highlightBusy: Boolean = false,
     val highlightError: String? = null,
     val exiting: Boolean = false,
@@ -394,7 +403,11 @@ class EpubReaderViewModel @Inject constructor(
         js("reader.clearSelection()")
     }
 
-    /** Saves the selected text as a highlight, opening it for a note when [withNote]. */
+    /**
+     * Saves the selected text as a highlight. With [withNote] nothing is saved yet: the text
+     * opens as a draft, and becomes a highlight only when its note is saved, so Cancel leaves
+     * no highlight behind.
+     */
     fun highlightSelection(withNote: Boolean) {
         val s = state.value
         val selection = s.selection ?: return
@@ -404,11 +417,30 @@ class EpubReaderViewModel @Inject constructor(
             openHighlight(it.id)
             return
         }
+        if (withNote) {
+            clearSelection()
+            state.update { it.copy(noteDraft = selection, highlightError = null) }
+            return
+        }
         changeHighlights(onError = { message -> state.update { it.copy(syncError = message) } }) {
             val added = books.addHighlight(bookId, selection.cfi, selection.text, s.chapter)
             state.update { it.copy(highlights = listOf(added) + it.highlights) }
             if (state.value.selection == selection) clearSelection()
-            if (withNote) openHighlight(added.id)
+        }
+    }
+
+    fun discardNoteDraft() = state.update { it.copy(noteDraft = null, highlightError = null) }
+
+    /** Saves the draft as a highlight with [note]. A failure keeps the dialog open with the text. */
+    fun saveNoteDraft(note: String) {
+        val draft = state.value.noteDraft ?: return
+        val chapter = state.value.chapter
+        changeHighlights(::showHighlightError) {
+            val added = books.addHighlight(bookId, draft.cfi, draft.text, chapter)
+            // From here the highlight exists; if the note fails, carry on as an edit of it.
+            state.update { it.copy(highlights = listOf(added) + it.highlights, noteDraft = null, openHighlightId = added.id) }
+            val saved = if (note.isBlank()) added else books.updateHighlightNote(added.id, note)
+            state.update { s -> s.copy(highlights = s.highlights.map { if (it.id == saved.id) saved else it }, openHighlightId = null) }
         }
     }
 
@@ -564,6 +596,8 @@ fun EpubReaderScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     var chrome by remember { mutableStateOf(true) }
     var sheet by remember { mutableStateOf<String?>(null) }
+    // The top bar's overflow menu on narrow screens; held here so it pauses the auto-hide.
+    var barMenu by remember { mutableStateOf(false) }
     var pageLoaded by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -586,9 +620,9 @@ fun EpubReaderScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.background() }
 
     // The bars float over the text, so they close themselves after a few idle seconds. Any
-    // interaction (a sheet opening, a slider drag, a page turn) restarts the countdown.
-    LaunchedEffect(chrome, sheet, drag != null, state.cfi) {
-        if (!chrome || sheet != null || drag != null) return@LaunchedEffect
+    // interaction (a sheet or menu opening, a slider drag, a page turn) restarts the countdown.
+    LaunchedEffect(chrome, sheet, barMenu, drag != null, state.cfi) {
+        if (!chrome || sheet != null || barMenu || drag != null) return@LaunchedEffect
         delay(CHROME_AUTO_HIDE_MS)
         chrome = false
     }
@@ -775,11 +809,32 @@ fun EpubReaderScreen(
                 IconButton(onClick = { if (!here) vm.addBookmark(); sheet = "bookmarks" }) {
                     Icon(if (here) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Bookmarks", tint = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
-                if (state.canHighlight) {
+                // Four actions leave a narrow phone's title only a word or two, so below
+                // COMPACT_BAR_WIDTH the two used least move into a menu.
+                val compact = state.canHighlight && LocalConfiguration.current.screenWidthDp < COMPACT_BAR_WIDTH_DP
+                if (state.canHighlight && !compact) {
                     IconButton(onClick = { sheet = "highlights" }) { Icon(Icons.Rounded.EditNote, "Highlights") }
                 }
                 IconButton(onClick = { sheet = "chapters" }) { Icon(Icons.AutoMirrored.Rounded.List, "Chapters") }
-                IconButton(onClick = { sheet = "display" }) { Icon(Icons.Rounded.FormatSize, "Display") }
+                if (compact) {
+                    Box {
+                        IconButton(onClick = { barMenu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                        DropdownMenu(expanded = barMenu, onDismissRequest = { barMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Highlights") },
+                                leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
+                                onClick = { barMenu = false; sheet = "highlights" },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Display") },
+                                leadingIcon = { Icon(Icons.Rounded.FormatSize, null) },
+                                onClick = { barMenu = false; sheet = "display" },
+                            )
+                        }
+                    }
+                } else {
+                    IconButton(onClick = { sheet = "display" }) { Icon(Icons.Rounded.FormatSize, "Display") }
+                }
             }
         }
         AnimatedVisibility(visible = chrome && !state.loading && state.selection == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -847,9 +902,25 @@ fun EpubReaderScreen(
         }
     }
 
+    state.noteDraft?.let { draft ->
+        HighlightDialog(
+            title = "Add note",
+            text = draft.text,
+            position = draft.cfi,
+            initialNote = "",
+            busy = state.highlightBusy,
+            error = state.highlightError,
+            onSave = vm::saveNoteDraft,
+            onDelete = null,
+            onDismiss = vm::discardNoteDraft,
+        )
+    }
     state.highlights.firstOrNull { it.id == state.openHighlightId }?.let { h ->
         HighlightDialog(
-            highlight = h,
+            title = "Highlight",
+            text = h.text,
+            position = h.cfi ?: h.id.toString(),
+            initialNote = h.note.orEmpty(),
             busy = state.highlightBusy,
             error = state.highlightError,
             onSave = { vm.saveNote(h.id, it) },

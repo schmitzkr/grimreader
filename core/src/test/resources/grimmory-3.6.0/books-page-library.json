@@ -1,0 +1,727 @@
+{
+  "content": [
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "dateFinished": "2026-12-17T05:37:21Z",
+      "id": 7,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 7,
+        "title": "Colon One",
+        "seriesName": "Saga: Part One",
+        "seriesNumber": 1.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Test Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 7,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "colon1.epub",
+        "filePath": "/books/main/colon1.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 7
+      },
+      "readStatus": "READ",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "id": 12,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 12,
+        "title": "Colon Two",
+        "seriesName": "Saga: Part One",
+        "seriesNumber": 2.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:16Z",
+        "authors": [
+          "Test Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "book": true,
+        "bookId": 12,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "colon2.epub",
+        "filePath": "/books/main/colon2.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 12
+      },
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "cbxProgress": {
+        "page": 4,
+        "percentage": 40.0
+      },
+      "id": 5,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:35:50Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 5,
+        "title": "Comic 1",
+        "seriesName": "Comic Run",
+        "seriesNumber": 1.0,
+        "comicMetadata": {
+          "pencillers": [],
+          "inkers": [],
+          "colorists": [],
+          "letterers": [],
+          "coverArtists": [],
+          "editors": [],
+          "characters": [],
+          "teams": [],
+          "locations": []
+        },
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Comic Writer"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 31.1828,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "archiveType": "ZIP",
+        "book": true,
+        "bookId": 5,
+        "bookType": "CBX",
+        "extension": "cbz",
+        "fileName": "comic1.cbz",
+        "filePath": "/books/main/comic1.cbz",
+        "fileSizeKb": 9,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 5
+      },
+      "readStatus": "READING",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "id": 3,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 3,
+        "title": "Comic 2",
+        "seriesName": "Comic Run",
+        "seriesNumber": 2.0,
+        "comicMetadata": {
+          "pencillers": [],
+          "inkers": [],
+          "colorists": [],
+          "letterers": [],
+          "coverArtists": [],
+          "editors": [],
+          "characters": [],
+          "teams": [],
+          "locations": []
+        },
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Comic Writer"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 31.1828,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "archiveType": "ZIP",
+        "book": true,
+        "bookId": 3,
+        "bookType": "CBX",
+        "extension": "cbz",
+        "fileName": "comic2.cbz",
+        "filePath": "/books/main/comic2.cbz",
+        "fileSizeKb": 9,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 3
+      },
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "id": 14,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 14,
+        "title": "Comic 3",
+        "seriesName": "Comic Run",
+        "seriesNumber": 3.0,
+        "comicMetadata": {
+          "pencillers": [],
+          "inkers": [],
+          "colorists": [],
+          "letterers": [],
+          "coverArtists": [],
+          "editors": [],
+          "characters": [],
+          "teams": [],
+          "locations": []
+        },
+        "coverUpdatedOn": "2026-12-17T05:35:16Z",
+        "authors": [
+          "Comic Writer"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 31.1828,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "archiveType": "ZIP",
+        "book": true,
+        "bookId": 14,
+        "bookType": "CBX",
+        "extension": "cbz",
+        "fileName": "comic3.cbz",
+        "filePath": "/books/main/comic3.cbz",
+        "fileSizeKb": 9,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 14
+      },
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "id": 6,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 6,
+        "title": "Comma Author Book",
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Doe, Jane"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 29.0323,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 6,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "comma-author.epub",
+        "filePath": "/books/main/comma-author.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 6
+      },
+      "readStatus": "UNSET",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "dateFinished": "2026-12-17T05:37:21Z",
+      "id": 8,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 8,
+        "title": "Comma One",
+        "seriesName": "Red, White and Blue",
+        "seriesNumber": 1.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Ann Alpha"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 8,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "comma1.epub",
+        "filePath": "/books/main/comma1.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 8
+      },
+      "readStatus": "READ",
+      "shelves": [
+        {
+          "id": 4,
+          "name": "Public Shelf",
+          "icon": "book",
+          "iconType": "LUCIDE",
+          "userId": 1,
+          "publicShelf": true,
+          "bookCount": 3
+        },
+        {
+          "id": 3,
+          "name": "My Shelf",
+          "icon": "book",
+          "iconType": "LUCIDE",
+          "userId": 1,
+          "publicShelf": false,
+          "bookCount": 3
+        }
+      ]
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "id": 4,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 4,
+        "title": "Comma Ten",
+        "seriesName": "Red, White and Blue",
+        "seriesNumber": 10.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Ann Alpha"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 4,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "comma10.epub",
+        "filePath": "/books/main/comma10.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 4
+      },
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "dateFinished": "2026-12-17T05:37:21Z",
+      "id": 9,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 9,
+        "title": "Comma Two",
+        "seriesName": "Red, White and Blue",
+        "seriesNumber": 2.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:16Z",
+        "authors": [
+          "Ann Alpha",
+          "Bob Beta"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 9,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "comma2.epub",
+        "filePath": "/books/main/comma2.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 9
+      },
+      "readStatus": "READ",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "alternativeFormats": [
+        {
+          "addedOn": "2026-12-17T05:35:16Z",
+          "book": true,
+          "bookId": 13,
+          "bookType": "AUDIOBOOK",
+          "extension": "mp3",
+          "fileName": "dualA.mp3",
+          "filePath": "/books/main/dualA.mp3",
+          "fileSizeKb": 18706,
+          "fileSubPath": "",
+          "folderBased": false,
+          "id": 16
+        }
+      ],
+      "audiobookProgress": {
+        "positionMs": 440000,
+        "trackIndex": 0,
+        "trackPositionMs": null,
+        "percentage": 36.0
+      },
+      "epubProgress": {
+        "cfi": "epubcfi(/6/4!/4/2/6,/1:0,/1:5)",
+        "href": null,
+        "contentSourceProgressPercent": null,
+        "percentage": 36.0,
+        "ttsPositionCfi": null
+      },
+      "id": 13,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:39:00Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 13,
+        "title": "Dual Epub First",
+        "language": "en",
+        "audiobookMetadata": {
+          "durationSeconds": 1200,
+          "bitrate": 128,
+          "sampleRate": 44100,
+          "channels": 1,
+          "codec": "mp3",
+          "chapterCount": 1
+        },
+        "coverUpdatedOn": "2026-12-17T05:35:16Z",
+        "authors": [
+          "Dual Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 29.0323,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "book": true,
+        "bookId": 13,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "dualA.epub",
+        "filePath": "/books/main/dualA.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 13
+      },
+      "readStatus": "READING",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "id": 1,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 1,
+        "title": "Odd Name",
+        "seriesName": "R&D + 50% / C#",
+        "seriesNumber": 1.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Test Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 1,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "odd.epub",
+        "filePath": "/books/main/odd.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 1
+      },
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "audiobookProgress": {
+        "positionMs": 600000,
+        "trackIndex": 0,
+        "trackPositionMs": null,
+        "percentage": 50.0
+      },
+      "id": 17,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:36:24Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 17,
+        "title": "Plain Audio",
+        "language": "en",
+        "audiobookMetadata": {
+          "durationSeconds": 1200,
+          "bitrate": 128,
+          "sampleRate": 44100,
+          "channels": 1,
+          "codec": "mp3",
+          "chapterCount": 1
+        },
+        "authors": [
+          "Audio Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 23.6559,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "book": true,
+        "bookId": 17,
+        "bookType": "AUDIOBOOK",
+        "extension": "mp3",
+        "fileName": "audio.mp3",
+        "filePath": "/books/main/audio.mp3",
+        "fileSizeKb": 18706,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 17
+      },
+      "readStatus": "READING",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "epubProgress": {
+        "cfi": "epubcfi(/6/4!/4/2/6,/1:0,/1:5)",
+        "href": null,
+        "contentSourceProgressPercent": null,
+        "percentage": 33.3,
+        "ttsPositionCfi": null
+      },
+      "id": 2,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:35:50Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 2,
+        "title": "Plain Epub",
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Test Author"
+        ],
+        "categories": [
+          "Horror"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 39.7849,
+      "personalRating": 4,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 2,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "plain.epub",
+        "filePath": "/books/main/plain.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 2
+      },
+      "readStatus": "READING",
+      "shelves": [
+        {
+          "id": 4,
+          "name": "Public Shelf",
+          "icon": "book",
+          "iconType": "LUCIDE",
+          "userId": 1,
+          "publicShelf": true,
+          "bookCount": 3
+        },
+        {
+          "id": 3,
+          "name": "My Shelf",
+          "icon": "book",
+          "iconType": "LUCIDE",
+          "userId": 1,
+          "publicShelf": false,
+          "bookCount": 3
+        }
+      ]
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "epubProgress": {
+        "cfi": "epubcfi(/6/4!/4/2/6,/1:0,/1:5)",
+        "href": null,
+        "contentSourceProgressPercent": null,
+        "percentage": 12.5,
+        "ttsPositionCfi": null
+      },
+      "id": 15,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:35:50Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 15,
+        "title": "Plain Fb2",
+        "language": "en",
+        "authors": [
+          "Fb Author"
+        ],
+        "categories": [
+          "prose"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 34.4086,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "book": true,
+        "bookId": 15,
+        "bookType": "FB2",
+        "extension": "fb2",
+        "fileName": "fiction.fb2",
+        "filePath": "/books/main/fiction.fb2",
+        "fileSizeKb": 0,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 15
+      },
+      "readStatus": "READING",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "id": 11,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:35:50Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 11,
+        "title": "Plain Pdf",
+        "pageCount": 20,
+        "coverUpdatedOn": "2026-12-17T05:35:16Z",
+        "authors": [
+          "Pdf Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 27.957,
+      "pdfProgress": {
+        "page": 7,
+        "percentage": 35.0
+      },
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "book": true,
+        "bookId": 11,
+        "bookType": "PDF",
+        "extension": "pdf",
+        "fileName": "doc.pdf",
+        "filePath": "/books/main/doc.pdf",
+        "fileSizeKb": 2,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 11
+      },
+      "readStatus": "READING",
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:16Z",
+      "id": 10,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 10,
+        "title": "Subtitled Book",
+        "subtitle": "A Very Unusual Subtitle",
+        "coverUpdatedOn": "2026-12-17T05:35:16Z",
+        "authors": [
+          "Test Author"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 38.7097,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:16Z",
+        "book": true,
+        "bookId": 10,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "subtitled.epub",
+        "filePath": "/books/main/subtitled.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 10
+      },
+      "readStatus": "UNSET",
+      "shelves": []
+    }
+  ],
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 16,
+    "totalPages": 1,
+    "cursor": "eyJvIjowLCJsIjoyMCwicyI6InRpdGxlIiwiZiI6IjIzNjYwZGVlNzU0MiIsInIiOjI5Mn0"
+  },
+  "links": [
+    {
+      "rel": "facet",
+      "href": "/api/v1/books/facets?facet=library%3A1",
+      "type": "application/json"
+    },
+    {
+      "rel": "self",
+      "href": "/api/v1/books/page?facet=library%3A1&cursor=eyJvIjowLCJsIjoyMCwicyI6InRpdGxlIiwiZiI6IjIzNjYwZGVlNzU0MiIsInIiOjI5Mn0",
+      "type": "application/json"
+    },
+    {
+      "rel": "first",
+      "href": "/api/v1/books/page?facet=library%3A1&cursor=eyJvIjowLCJsIjoyMCwicyI6InRpdGxlIiwiZiI6IjIzNjYwZGVlNzU0MiIsInIiOjI5Mn0",
+      "type": "application/json"
+    }
+  ]
+}

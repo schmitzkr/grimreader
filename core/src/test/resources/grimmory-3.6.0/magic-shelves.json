@@ -1,0 +1,18 @@
+[
+  {
+    "filterJson": "{\"name\": \"g\", \"type\": \"group\", \"join\": \"and\", \"rules\": [{\"type\": \"rule\", \"field\": \"seriesName\", \"operator\": \"equals\", \"value\": \"Red, White and Blue\"}]}",
+    "icon": "book",
+    "iconType": "LUCIDE",
+    "id": 1,
+    "isPublic": false,
+    "name": "Magic Mine"
+  },
+  {
+    "filterJson": "{\"name\": \"g\", \"type\": \"group\", \"join\": \"and\", \"rules\": [{\"type\": \"rule\", \"field\": \"seriesName\", \"operator\": \"equals\", \"value\": \"Red, White and Blue\"}]}",
+    "icon": "book",
+    "iconType": "LUCIDE",
+    "id": 2,
+    "isPublic": true,
+    "name": "Magic Public"
+  }
+]

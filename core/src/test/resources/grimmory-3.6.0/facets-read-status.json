@@ -1,0 +1,50 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "href": "/api/v1/books/facets/read_status",
+      "type": "application/json"
+    }
+  ],
+  "facets": [
+    {
+      "metadata": {
+        "rel": "facet",
+        "key": "read_status",
+        "title": "Read Status"
+      },
+      "links": [
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=read_status%3AUNSET",
+          "type": "application/json",
+          "title": "UNSET",
+          "value": "UNSET",
+          "properties": {
+            "numberOfItems": 126
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=read_status%3AREADING",
+          "type": "application/json",
+          "title": "READING",
+          "value": "READING",
+          "properties": {
+            "numberOfItems": 7
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=read_status%3AREAD",
+          "type": "application/json",
+          "title": "READ",
+          "value": "READ",
+          "properties": {
+            "numberOfItems": 3
+          }
+        }
+      ]
+    }
+  ]
+}

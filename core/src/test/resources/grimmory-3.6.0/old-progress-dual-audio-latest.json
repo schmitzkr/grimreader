@@ -1,0 +1,17 @@
+{
+  "readProgress": 36.0,
+  "readStatus": "READING",
+  "lastReadTime": "2026-12-17T05:39:00Z",
+  "epubProgress": {
+    "cfi": "epubcfi(/6/4!/4/2/6,/1:0,/1:5)",
+    "href": null,
+    "percentage": 36.0,
+    "updatedAt": "2026-12-17T05:39:00Z"
+  },
+  "audiobookProgress": {
+    "positionMs": 440000,
+    "trackIndex": 0,
+    "percentage": 36.0,
+    "updatedAt": "2026-12-17T05:39:00Z"
+  }
+}

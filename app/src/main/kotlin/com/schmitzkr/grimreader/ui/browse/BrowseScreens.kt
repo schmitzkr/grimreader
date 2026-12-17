@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +34,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,8 +100,12 @@ class BrowseViewModel @Inject constructor(
         .map { m -> m.values.any { it.isDone } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), downloads.downloadedIds().isNotEmpty())
 
+    /** Set when a book was read or marked since the lists were loaded, which changes the order and counts. */
+    private var stale = false
+
     init {
         load()
+        viewModelScope.launch { books.progressChanged.collect { stale = true } }
         viewModelScope.launch {
             network.networkChanged.collect {
                 if (state.value is Loaded.Error) load(explicitRetry = true)
@@ -109,6 +115,12 @@ class BrowseViewModel @Inject constructor(
 
     fun coverUrl(bookId: Long, audiobook: Boolean) = books.coverUrl(bookId, audiobook)
     fun photoUrl(author: Author) = books.authorPhotoUrl(author.id)
+
+    /** Back on screen after some reading: catch up in place. */
+    fun refreshIfStale() {
+        val current = state.value as? Loaded.Ready ?: return
+        if (stale) load(keepCurrent = current)
+    }
 
     /** Pull-to-refresh: keep the lists on screen and reload them in place. */
     fun refresh() {
@@ -125,6 +137,7 @@ class BrowseViewModel @Inject constructor(
                 return@launch
             }
             if (keepCurrent == null) state.value = Loaded.Loading
+            stale = false
             runCatching {
                 coroutineScope {
                     val series = async { books.series() }
@@ -134,7 +147,10 @@ class BrowseViewModel @Inject constructor(
                     BrowseData(series.await(), authors.await(), shelves.await(), magic.await())
                 }
             }.onSuccess { state.value = Loaded.Ready(it) }
-                .onFailure { state.value = keepCurrent?.copy(refreshing = false) ?: Loaded.Error(friendlyError(it)) }
+                .onFailure {
+                    stale = true
+                    state.value = keepCurrent?.copy(refreshing = false) ?: Loaded.Error(friendlyError(it))
+                }
         }
     }
 }
@@ -155,6 +171,7 @@ fun BrowseScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val hasDownloads by vm.hasDownloads.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { vm.refreshIfStale() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -193,7 +210,10 @@ fun BrowseScreen(
 @Composable
 private fun SeriesList(series: List<Series>, coverUrl: (Long, Boolean) -> String, onOpen: (String) -> Unit) {
     if (series.isEmpty()) return EmptyState("No series yet.", art = true)
-    LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 160.dp)) {
+    val list = rememberLazyListState()
+    // The list would follow the series that was on top when another moves above it, hiding the one just read.
+    SideEffect { if (!list.canScrollBackward) list.requestScrollToItem(0) }
+    LazyColumn(state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 160.dp)) {
         items(series, key = { it.seriesName }) { s ->
             val cover = s.coverBooks.firstOrNull()
             ListItem(

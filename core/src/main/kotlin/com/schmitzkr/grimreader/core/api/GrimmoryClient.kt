@@ -3,8 +3,13 @@ package com.schmitzkr.grimreader.core.api
 import com.schmitzkr.grimreader.core.model.Author
 import com.schmitzkr.grimreader.core.model.AuthTokens
 import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.core.model.CountedOption
+import com.schmitzkr.grimreader.core.model.FilterOptions
+import com.schmitzkr.grimreader.core.model.MagicShelf
 import com.schmitzkr.grimreader.core.model.PageResponse
 import com.schmitzkr.grimreader.core.model.Series
+import com.schmitzkr.grimreader.core.model.SeriesCoverBook
+import com.schmitzkr.grimreader.core.model.Shelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Authenticator
@@ -410,15 +417,117 @@ class GrimmoryClient(
         return completeList(Book::id, bookOrder(null, null), asked, listOf(byTitle, asked))
     }
 
-    suspend fun allSeries(): List<Series> {
+    // ── Browse ────────────────────────────────────────────────────────────
+
+    /**
+     * Every series, the last read first and then the last added to. Neither
+     * API can sort a whole list of series by last read, so that is done
+     * here; if the reading history cannot be had, the list comes without.
+     */
+    suspend fun allSeries(): List<Series> = coroutineScope {
+        val read = async {
+            try {
+                recentlyReadBooks()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        val series = if (usesBrowseApi()) browseSeries() else appSeries()
+        lastReadFirst(series, read.await())
+    }
+
+    /** Books that were ever opened, the last first; from the new API, the latest [MAX_READ_PAGES] pages of them. */
+    private suspend fun recentlyReadBooks(): List<Book> {
+        if (!usesBrowseApi()) {
+            return allBooks(status = "READING,RE_READING,PAUSED,PARTIALLY_READ,READ,ABANDONED", sort = "title", dir = "asc")
+        }
+        val books = mutableListOf<Book>()
+        for (page in 0 until MAX_READ_PAGES) {
+            val next = browse(sort = "-lastReadTime", page = page).content
+            books += next.filter { it.lastReadTime != null }
+            if (next.size < BROWSE_PAGE_SIZE || next.last().lastReadTime == null) break
+        }
+        return books
+    }
+
+    /**
+     * The series list put together from the filter's names and counts and
+     * the first book of each series, for its cover and author. Newest
+     * first: a book's id grows with each one added.
+     */
+    private suspend fun browseSeries(): List<Series> = coroutineScope {
+        val counted = async { seriesCounts() }
+        val finished = async { seriesCounts("read_status" to "READ").associate { seriesKey(it.name) to it.count } }
+        val series = counted.await().distinctBy { seriesKey(it.name) }
+        val slots = Semaphore(4)
+        val firstBooks = requestSizedGroups(series.map { it.name }).map { names ->
+            async {
+                slots.withPermit {
+                    val selections = names.map { "series" to it }.toTypedArray()
+                    api.booksPage(facets(*selections), sort = "seriesName", collapseSeries = true).content
+                }
+            }
+        }.awaitAll().flatten().associateBy { seriesKey(it.metadata?.seriesName.orEmpty()) }
+        val read = finished.await()
+        series.sortedByDescending { firstBooks[seriesKey(it.name)]?.seriesBookIds?.maxOrNull() ?: 0L }.map {
+            val first = firstBooks[seriesKey(it.name)]?.toBook()
+            Series(
+                seriesName = it.name,
+                bookCount = it.count,
+                authors = first?.authors.orEmpty(),
+                booksRead = read[seriesKey(it.name)] ?: 0,
+                coverBooks = listOfNotNull(
+                    first?.let { b -> SeriesCoverBook(b.id, b.coverUpdatedOn, b.seriesNumber, b.primaryFileType) },
+                ),
+            )
+        }
+    }
+
+    private suspend fun seriesCounts(vararg selections: Pair<String, Any>): List<CountedOption> {
+        val values = mutableListOf<CountedOption>()
+        for (page in 0 until MAX_SERIES_PAGES) {
+            val answer = api.bookFacet("series", facets(*selections), page)
+            values += answer.values
+            if (!answer.hasNext) break
+        }
+        return values
+    }
+
+    private suspend fun appSeries(): List<Series> {
         val asked: suspend (Int) -> PageResponse<Series> = { page -> api.series(page) }
         val byName: suspend (Int) -> PageResponse<Series> = { page -> api.series(page, sort = "name", dir = "asc") }
         return completeList(Series::seriesName, newestSeriesFirst, asked, listOf(byName, asked))
     }
 
     suspend fun allAuthors(): List<Author> {
+        if (usesBrowseApi()) {
+            return completeSteadyList(Author::id, { page ->
+                val answer = api.authorsPage("name", page)
+                PageResponse(answer.content, answer.page.number, answer.page.size, answer.page.totalElements)
+            })
+        }
         val asked: suspend (Int) -> PageResponse<Author> = { page -> api.authors(page) }
         return completeList(Author::id, compareBy { it.name.lowercase() }, asked, listOf(asked))
+    }
+
+    /** An author's name and description; the book count is only certain in [allAuthors]. */
+    suspend fun author(id: Long): Author = if (usesBrowseApi()) api.serverAuthor(id) else api.author(id)
+
+    suspend fun shelves(): List<Shelf> = if (usesBrowseApi()) api.serverShelves() else api.shelves()
+
+    suspend fun magicShelves(): List<MagicShelf> = if (usesBrowseApi()) api.serverMagicShelves() else api.magicShelves()
+
+    /** How many books of a library there are of each file type and read status, the filters the app shows. */
+    suspend fun filterOptions(libraryId: Long): FilterOptions {
+        if (!usesBrowseApi()) return api.filterOptions(libraryId)
+        return coroutineScope {
+            val library = facets("library" to libraryId)
+            val fileTypes = async { api.bookFacet("file_type", library).values }
+            val readStatuses = async { api.bookFacet("read_status", library).values }
+            FilterOptions(fileTypes = fileTypes.await(), readStatuses = readStatuses.await())
+        }
     }
 
     /** Headers for loaders outside Retrofit (cover images, the audio player). */
@@ -650,6 +759,12 @@ class GrimmoryClient(
     companion object {
         private const val COPY_BUFFER = 64 * 1024
         private const val ERROR_BODY_LIMIT = 64L * 1024
+
+        /** The last 500 books read decide the order of the series list. */
+        private const val MAX_READ_PAGES = 5
+
+        /** Bounds the series list at 20,000. */
+        private const val MAX_SERIES_PAGES = 200
         private val DEFAULT_REFRESH_COOLDOWN_NANOS = TimeUnit.SECONDS.toNanos(10)
 
         /** Where [downloadToFile] writes before renaming into [target]: `<target>.part` beside it. */

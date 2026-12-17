@@ -282,7 +282,6 @@ data class MagicShelf(
     val name: String,
     val icon: String? = null,
     val iconType: String? = null,
-    val publicShelf: Boolean = false,
 )
 
 @Serializable

@@ -110,7 +110,7 @@ class BooksRepository @Inject constructor(
     suspend fun libraryBookCount(libraryId: Long): Int? =
         client().libraryBookCounts(listOf(libraryId))[libraryId]?.toInt()
 
-    suspend fun filterOptions(libraryId: Long): FilterOptions = api.filterOptions(libraryId)
+    suspend fun filterOptions(libraryId: Long): FilterOptions = client().filterOptions(libraryId)
 
     suspend fun book(id: Long): Book = client().book(id)
 
@@ -143,11 +143,11 @@ class BooksRepository @Inject constructor(
     suspend fun series(): List<Series> = client().allSeries()
     suspend fun seriesBooks(name: String): List<Book> = client().allSeriesBooks(name)
     suspend fun authors(): List<Author> = client().allAuthors()
-    suspend fun author(id: Long): Author = api.author(id)
+    suspend fun author(id: Long): Author = client().author(id)
     suspend fun booksByAuthor(name: String): List<Book> = client().allBooks(authors = listOf(name), sort = "title", dir = "asc")
-    suspend fun shelves(): List<Shelf> = api.shelves()
+    suspend fun shelves(): List<Shelf> = client().shelves()
     suspend fun shelfBooks(shelfId: Long): List<Book> = client().allBooks(shelfId = shelfId, sort = "title", dir = "asc")
-    suspend fun magicShelves(): List<MagicShelf> = api.magicShelves()
+    suspend fun magicShelves(): List<MagicShelf> = client().magicShelves()
     suspend fun magicShelfBooks(id: Long): List<Book> = client().allMagicShelfBooks(id)
 
     suspend fun magicShelfSample(id: Long, size: Int): List<Book> = client().magicShelfSample(id, size)

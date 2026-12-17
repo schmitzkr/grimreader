@@ -92,3 +92,14 @@ internal val seriesBookOrder: Comparator<Book> = compareBy({ it.seriesNumber }, 
 
 internal val newestSeriesFirst: Comparator<Series> =
     compareByDescending { series -> series.latestAddedOn?.let { parseServerInstant(it) } }
+
+/**
+ * [series] with the last read first, going by the latest time one of [read]
+ * was opened. Those never opened follow in the order they came.
+ */
+internal fun lastReadFirst(series: List<Series>, read: List<Book>): List<Series> {
+    val opened = read.filter { !it.seriesName.isNullOrBlank() && it.lastReadInstant != null }
+        .groupBy { seriesKey(it.seriesName!!) }
+        .mapValues { (_, books) -> books.maxOf { it.lastReadInstant!! } }
+    return series.sortedWith(compareByDescending { opened[seriesKey(it.seriesName)] })
+}

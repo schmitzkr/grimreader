@@ -5,6 +5,7 @@ import com.schmitzkr.grimreader.core.model.AudiobookInfo
 import com.schmitzkr.grimreader.core.model.AuthTokens
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.Bookmark
+import com.schmitzkr.grimreader.core.model.ComicPageSize
 import com.schmitzkr.grimreader.core.model.CurrentUser
 import com.schmitzkr.grimreader.core.model.FilterOptions
 import com.schmitzkr.grimreader.core.model.Library
@@ -125,6 +126,10 @@ interface GrimmoryApi {
 
     @GET("cbx/{id}/pages")
     suspend fun comicPages(@Path("id") id: Long): List<Int>
+
+    /** Every page's size. The first call for a book can be slow, as the server opens each page; 3.0.0 or later. */
+    @GET("cbx/{id}/page-dimensions")
+    suspend fun comicPageSizes(@Path("id") id: Long): List<ComicPageSize>
 
     // ── Browse ────────────────────────────────────────────────────────────
 

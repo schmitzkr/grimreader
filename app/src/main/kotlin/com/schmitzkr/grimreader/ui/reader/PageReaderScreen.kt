@@ -91,6 +91,7 @@ import coil3.size.Size as CoilSize
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.PageFormat
 import com.schmitzkr.grimreader.core.model.PageProgress
+import com.schmitzkr.grimreader.core.model.pageRatios
 import android.net.Uri
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.ComicFit
@@ -140,6 +141,8 @@ data class ReaderUiState(
     val rtl: Boolean = false,
     /** Comics only: one continuous vertical strip instead of pages turned sideways. */
     val webtoon: Boolean = false,
+    /** Webtoon only: width / height of each page by index, for those known before the page has loaded. */
+    val pageRatios: Map<Int, Float> = emptyMap(),
     /** Comics only, paged mode: how a page is sized against the screen. */
     val fit: ComicFit = ComicFit.SCREEN,
     /** Comics only: cut each page's plain border away so the art fills more of the screen. */
@@ -184,6 +187,7 @@ class PageReaderViewModel @Inject constructor(
     private var syncGate = ProgressSyncGate<Int>()
     private var remoteProgressJob: Job? = null
     private var openedIndex = 0
+    private var pageRatiosJob: Job? = null
 
     private var fromStart = false
 
@@ -289,8 +293,32 @@ class PageReaderViewModel @Inject constructor(
                 }
             }
             foreground()
+            pageRatiosJob?.cancel()
+            pageRatiosJob = null
+            if (webtoon) loadPageRatios()
             if (format == PageFormat.CBX) findSeriesNeighbours(book)
         }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
+    }
+
+    /**
+     * Fetches the size of every page for the webtoon strip, in the background:
+     * the server may need a while to measure a long comic. Without them
+     * (an older server, offline) the strip sizes each page once it loads.
+     */
+    private fun loadPageRatios() {
+        if (pageRatiosJob != null) return
+        val urls = (state.value.source as? PageSource.Comic)?.urls ?: return
+        val numbers = pageNumbers
+        pageRatiosJob = viewModelScope.launch {
+            val ratios = runCatching {
+                if (downloads.localPages(bookId)?.size == urls.size) localPageRatios(urls)
+                else pageRatios(numbers, books.comicPageSizes(bookId))
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                return@launch
+            }
+            state.update { it.copy(pageRatios = ratios) }
+        }
     }
 
     /**
@@ -369,6 +397,7 @@ class PageReaderViewModel @Inject constructor(
 
     fun setWebtoon(webtoon: Boolean) = viewModelScope.launch {
         state.update { it.copy(webtoon = webtoon) }
+        if (webtoon) loadPageRatios()
         settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(webtoon = webtoon))
     }
 
@@ -513,6 +542,7 @@ fun PageReaderScreen(
                     onToggleChrome = { chrome = !chrome },
                     volumeKeys = vm.volumeKeys,
                     trim = state.trim,
+                    knownRatios = state.pageRatios,
                 )
             }
             state.source != null -> {

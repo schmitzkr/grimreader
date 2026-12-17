@@ -20,6 +20,7 @@ import com.schmitzkr.grimreader.core.model.AudiobookProgress
 import com.schmitzkr.grimreader.core.model.Author
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.Bookmark
+import com.schmitzkr.grimreader.core.model.ComicPageSize
 import com.schmitzkr.grimreader.core.model.DashboardConfig
 import com.schmitzkr.grimreader.core.model.FilterOptions
 import com.schmitzkr.grimreader.core.model.Library
@@ -315,6 +316,16 @@ class BooksRepository @Inject constructor(
 
     /** The page numbers the server can render for a comic, in reading order. */
     suspend fun comicPages(bookId: Long): List<Int> = api.comicPages(bookId)
+
+    /**
+     * Every page's size. Asked twice if the connection gives up: the server
+     * finishes measuring a long comic anyway and then answers from its cache.
+     */
+    suspend fun comicPageSizes(bookId: Long): List<ComicPageSize> = try {
+        api.comicPageSizes(bookId)
+    } catch (e: IOException) {
+        api.comicPageSizes(bookId)
+    }
 
     fun comicPageUrl(bookId: Long, page: Int): String = client().comicPageUrl(bookId, page)
 

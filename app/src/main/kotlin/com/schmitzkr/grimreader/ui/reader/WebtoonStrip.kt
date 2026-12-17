@@ -1,5 +1,6 @@
 package com.schmitzkr.grimreader.ui.reader
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -44,9 +46,12 @@ import coil3.request.maxBitmapSize
 import coil3.request.transformations
 import coil3.size.Dimension
 import coil3.size.Size
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -78,6 +83,8 @@ fun WebtoonStrip(
     modifier: Modifier = Modifier,
     /** Cut each page's plain left and right margin (never its top or bottom, which join the strip). */
     trim: Boolean = false,
+    /** Width / height by page index, where known before the page has loaded. May arrive while reading. */
+    knownRatios: Map<Int, Float> = emptyMap(),
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (urls.size - 1).coerceAtLeast(0)))
     val scope = rememberCoroutineScope()
@@ -87,6 +94,11 @@ fun WebtoonStrip(
     // and back keeps its height and the strip never jumps under the reader.
     // Kept when trim is switched: each page's old height stands until its new one is known.
     val ratios = remember(urls) { mutableStateMapOf<Int, Float>() }
+    // What a page not yet loaded stands in as. Taken from knownRatios together with the
+    // scroll that keeps the reader's place, so both reach the screen in the same frame.
+    var expected by remember(urls) { mutableStateOf(emptyMap<Int, Float>()) }
+    // Whether each page on or near the screen was reached from below; see fromBelow.
+    val reachedFromBelow = remember(urls) { HashMap<Int, Boolean>() }
     // Counts jumps, after which a page is no longer one scrolled up to.
     var jumps by remember { mutableIntStateOf(0) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -109,6 +121,18 @@ fun WebtoonStrip(
         list.scrollToItem(target.coerceIn(0, (urls.size - 1).coerceAtLeast(0)))
         jumps++
         onJumped()
+    }
+
+    LaunchedEffect(knownRatios) {
+        if (knownRatios.isEmpty()) return@LaunchedEffect
+        val top = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+        val known = top?.let { knownRatios[it.index] }
+        if (top != null && known != null && ratios[top.index] == null) {
+            val at = list.firstVisibleItemScrollOffset
+            val to = stripOffsetAfterResize(at, top.size, (viewport.width / known).roundToInt(), false, reachedFromBelow[top.index] == true)
+            if (to != at) list.requestScrollToItem(top.index, to)
+        }
+        expected = knownRatios
     }
 
     fun step(forward: Boolean) {
@@ -207,6 +231,7 @@ fun WebtoonStrip(
                 // into from its bottom: a page is composed as it nears the screen.
                 val fromBelow = remember(jumps) {
                     Snapshot.withoutReadObservation { index < list.firstVisibleItemIndex }
+                        .also { reachedFromBelow[index] = it }
                 }
                 val request = remember(url, decodeWidth, trim) {
                     ImageRequest.Builder(context)
@@ -218,7 +243,7 @@ fun WebtoonStrip(
                         .maxBitmapSize(Size(decodeWidth, otherSideLimit(decodeWidth)))
                         .build()
                 }
-                val ratio = ratios[index]
+                val ratio = ratios[index] ?: expected[index]
                 AsyncImage(
                     model = request,
                     contentDescription = "Page ${index + 1}",
@@ -229,7 +254,9 @@ fun WebtoonStrip(
                             val loaded = img.width.toFloat() / img.height
                             // Launched, as a cached image can report in the middle of the list's own layout.
                             scope.launch {
-                                val sized = ratios[index] != null
+                                // A stand-in of the page's own height is scrolled through like the page itself,
+                                // unless reached from below, where the pages under it must stay still.
+                                val sized = ratios[index] != null || (expected[index] != null && !fromBelow)
                                 val oldHeight = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size
                                 ratios[index] = loaded
                                 // Only the page across the top of the screen moves what is on it by growing.
@@ -261,9 +288,9 @@ fun stripCurrentPage(firstVisible: Int, canScrollForward: Boolean, count: Int): 
  * changes from [oldHeight] to [newHeight], given it was scrolled [offset]
  * px into it.
  *
- * A page that had not loaded stood in at one screen tall. Reached from
- * below, what is on screen hangs from its bottom edge, so that edge is kept
- * still; otherwise the reader would be thrown back by the page's whole
+ * A page that had not loaded stood in at one screen tall, unless its size
+ * was known ahead. Reached from below, what is on screen hangs from its
+ * bottom edge, so that edge is kept still; otherwise the reader would be thrown back by the page's whole
  * height. Reached from above, its top is kept still instead, or the part
  * not yet read would be skipped. A page that was already [sized] (its
  * margins have just been trimmed, or put back) keeps the same part of the
@@ -279,3 +306,15 @@ fun stripOffsetAfterResize(offset: Int, oldHeight: Int, newHeight: Int, sized: B
 
 /** How much of a screen an edge tap or volume key scrolls: a little overlap keeps the reader's place. */
 private const val STRIP_STEP = 0.85f
+
+/** Width / height of each downloaded page, read from the image headers alone. Unreadable ones are left out. */
+suspend fun localPageRatios(uris: List<String>): Map<Int, Float> = withContext(Dispatchers.IO) {
+    buildMap {
+        uris.forEachIndexed { index, uri ->
+            ensureActive()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(uri.toUri().path, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) put(index, bounds.outWidth.toFloat() / bounds.outHeight)
+        }
+    }
+}

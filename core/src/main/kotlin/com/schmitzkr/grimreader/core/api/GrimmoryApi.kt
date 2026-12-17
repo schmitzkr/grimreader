@@ -23,6 +23,8 @@ import kotlinx.serialization.Serializable
 import com.schmitzkr.grimreader.core.stats.ListeningCompletion
 import com.schmitzkr.grimreader.core.stats.ListeningDay
 import com.schmitzkr.grimreader.core.stats.ReadingStreak
+import com.schmitzkr.grimreader.core.stats.StatsDays
+import com.schmitzkr.grimreader.core.stats.StatsWeek
 import com.schmitzkr.grimreader.core.stats.WeekTimelineEntry
 import kotlinx.serialization.json.JsonObject
 import okhttp3.ResponseBody
@@ -283,6 +285,16 @@ interface GrimmoryApi {
 
     @POST("reading-sessions")
     suspend fun createReadingSession(@Body body: JsonObject): Response<Unit>
+
+    /** [tz] is an IANA zone, whose days and weeks are counted. */
+    @GET("stats/reading/days")
+    suspend fun statsDays(@Query("year") year: Int, @Query("tz") tz: String): StatsDays
+
+    /** [week] is an ISO week, `2026-W51`. */
+    @GET("stats/reading/week")
+    suspend fun statsWeek(@Query("week") week: String, @Query("tz") tz: String): StatsWeek
+
+    // The `user-stats` routes are deprecated from 3.6.0 and only for servers before it.
 
     @GET("user-stats/reading/streak")
     suspend fun readingStreak(): ReadingStreak

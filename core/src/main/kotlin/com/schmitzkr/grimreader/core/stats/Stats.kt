@@ -2,9 +2,16 @@ package com.schmitzkr.grimreader.core.stats
 
 import kotlinx.serialization.Serializable
 import com.schmitzkr.grimreader.core.model.parseServerInstant
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.IsoFields
+import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
+import java.util.Locale
 
 // ── Server shapes ────────────────────────────────────────────────────────
 
@@ -62,7 +69,99 @@ data class ListeningDay(
     val durationMinutes: Long = 0,
 )
 
+/** `GET /stats/reading/days`: the days of one year with a session, and the streaks of all time. */
+@Serializable
+data class StatsDays(val rows: List<StatsDay> = emptyList(), val streaks: StatsStreaks = StatsStreaks())
+
+@Serializable
+data class StatsDay(
+    /** `yyyy-MM-dd`. */
+    val day: String,
+    val sessions: Long = 0,
+)
+
+@Serializable
+data class StatsStreaks(val current: Int = 0, val longest: Int = 0, val readingDays: Int = 0)
+
+/** `GET /stats/reading/week`: every session that touches the week, the earliest first. */
+@Serializable
+data class StatsWeek(
+    val rows: List<StatsSession> = emptyList(),
+    /** The server sends 200 at most; the latest are the ones left out. */
+    val truncated: Boolean = false,
+)
+
+@Serializable
+data class StatsSession(
+    val bookId: Long,
+    val title: String? = null,
+    val format: String? = null,
+    val start: String? = null,
+    val end: String? = null,
+) {
+    val startInstant: Instant? get() = start?.let(::parseServerInstant)
+
+    val seconds: Long
+        get() {
+            val from = startInstant ?: return 0
+            val to = end?.let(::parseServerInstant) ?: return 0
+            return Duration.between(from, to).seconds.coerceAtLeast(0)
+        }
+}
+
+/** What the stats screen shows, whichever API it came from. */
+data class ReadingStats(
+    val week: WeekTotals,
+    val weekBooks: List<WeekTimelineEntry>,
+    val streak: ReadingStreak,
+    val completion: ListeningCompletion,
+    val lastSeven: List<Pair<LocalDate, Long>>,
+    val monthMinutes: Long,
+    /** The server held back some sessions, so the times are too low. */
+    val partial: Boolean = false,
+)
+
 // ── Maths the screen needs ───────────────────────────────────────────────
+
+/** The Mondays of the weeks that cover [today]'s month so far and the last seven days, this week's last. */
+fun statsWeeks(today: LocalDate): List<LocalDate> {
+    val monday = TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)
+    val first = minOf(today.withDayOfMonth(1), today.minusDays(6)).with(monday)
+    return generateSequence(first) { it.plusWeeks(1) }.takeWhile { it <= today }.toList()
+}
+
+/** `2026-W51`, numbered by the year that holds most of the week. */
+fun isoWeekName(date: LocalDate): String =
+    "%04d-W%02d".format(Locale.ROOT, date.get(IsoFields.WEEK_BASED_YEAR), date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
+
+/** [sessions] added up for each book and format. */
+fun weekEntries(sessions: List<StatsSession>): List<WeekTimelineEntry> =
+    sessions.groupBy { it.bookId to it.format }.map { (key, rows) ->
+        WeekTimelineEntry(
+            bookId = key.first,
+            bookTitle = rows.first().title,
+            bookType = key.second,
+            totalSessions = rows.size.toLong(),
+            totalDurationSeconds = rows.sumOf { it.seconds },
+        )
+    }
+
+/** The audiobook [sessions] added up for each day of [zone], by the day they started. */
+fun listeningDays(sessions: List<StatsSession>, zone: ZoneId): List<ListeningDay> =
+    sessions.filter { it.format == "AUDIOBOOK" && it.startInstant != null }
+        .groupBy { it.startInstant!!.atZone(zone).toLocalDate() }
+        .map { (day, rows) -> ListeningDay(day.toString(), rows.size.toLong(), rows.sumOf { it.seconds } / 60) }
+
+/** [streaks] with each of the 365 days ending [today], active when among [days]. */
+fun pastYear(streaks: StatsStreaks, days: List<StatsDay>, today: LocalDate): ReadingStreak {
+    val active = days.filter { it.sessions > 0 }.mapTo(HashSet()) { it.day }
+    return ReadingStreak(
+        currentStreak = streaks.current,
+        longestStreak = streaks.longest,
+        totalReadingDays = streaks.readingDays,
+        last52Weeks = (364L downTo 0L).map { today.minusDays(it).toString() }.map { StreakDay(it, it in active) },
+    )
+}
 
 /**
  * The `year` and `week` the timeline endpoint wants for the week holding

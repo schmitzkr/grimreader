@@ -371,8 +371,88 @@
     });
   }
 
+  /*
+   * Highlights. The app owns the list ({id, cfi, color}); the page draws the
+   * ones in the section on screen. epub.js's own annotations manager is not
+   * used because it draws inside its render hook, where one CFI that does not
+   * resolve throws and leaves the whole section unrendered. Its tap events are
+   * not used either: they fire on touchstart, so a swipe that began on a
+   * highlight would open it.
+   */
+  var highlights = [], selecting = false, clearTimer = null;
+
+  function highlightRange(contents, h) {
+    try {
+      if (new ePub.CFI(h.cfi).spinePos !== contents.sectionIndex) return null;
+      var range = contents.range(h.cfi);
+      return range && !range.collapsed ? range : null;
+    } catch (e) { return null; }
+  }
+
+  function drawHighlights(view) {
+    if (!view || !view.contents) return;
+    (view.readerMarks || []).forEach(function (cfi) {
+      try { view.unhighlight(cfi); } catch (e) { /* already gone */ }
+    });
+    view.readerMarks = [];
+    highlights.forEach(function (h) {
+      if (view.readerMarks.indexOf(h.cfi) >= 0 || !highlightRange(view.contents, h)) return;
+      try {
+        // Normal blending: epub.js's default, multiply, is invisible on the dark themes.
+        view.highlight(h.cfi, {}, null, 'reader-hl', { fill: h.color, 'fill-opacity': '0.35', 'mix-blend-mode': 'normal' });
+        view.readerMarks.push(h.cfi);
+      } catch (e) { console.log('highlight ' + h.id + ' not drawn: ' + ((e && e.message) || e)); }
+    });
+  }
+
+  /*
+   * Moves drawn highlights back onto their words. epub.js only does it when
+   * the section's overall size changes, which a new text size, font or late
+   * image can leave alone while the lines inside it move.
+   */
+  function alignHighlights() {
+    if (rendition) rendition.views().forEach(function (v) { if (v.pane) v.pane.render(); });
+  }
+
+  /* After a style change: once for the reflow, once more for a slow one. */
+  function alignSoon() {
+    setTimeout(alignHighlights, 50);
+    setTimeout(alignHighlights, 500);
+  }
+
+  /* x and y are in the section's own coordinates, like a touch inside it. */
+  function highlightAt(contents, x, y) {
+    for (var i = 0; i < highlights.length; i++) {
+      var range = highlightRange(contents, highlights[i]);
+      var rects = range ? range.getClientRects() : [];
+      for (var j = 0; j < rects.length; j++) {
+        var r = rects[j];
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return highlights[i];
+      }
+    }
+    return null;
+  }
+
+  function hasSelection(contents) {
+    var s = contents.window.getSelection();
+    return !!s && s.rangeCount > 0 && !s.isCollapsed;
+  }
+
+  function selectionCleared() {
+    clearTimeout(clearTimer);
+    if (!selecting) return;
+    selecting = false;
+    report('onSelectionCleared');
+  }
+
   function attachGestures(contents) {
     var doc = contents.document;
+    doc.addEventListener('selectionchange', function () {
+      clearTimeout(clearTimer);
+      // Late on purpose: pressing a button outside the page can drop the
+      // selection first, and the button must not vanish under the finger.
+      if (selecting && !hasSelection(contents)) clearTimer = setTimeout(selectionCleared, 400);
+    }, { passive: true });
     var startX = null, startY = null, startT = 0;
     doc.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('a[href]')) { report('onUserMoved'); anchor = null; }
@@ -383,12 +463,16 @@
     }, { passive: true });
     doc.addEventListener('touchend', function (e) {
       if (startX == null) return;
+      // Dragging out a selection, or tapping to drop one, is not a page turn.
+      if (hasSelection(contents)) { startX = null; return; }
       var t = e.changedTouches[0];
       var dx = t.clientX - startX, dy = t.clientY - startY;
       var quick = Date.now() - startT < 500;
       if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
         if (dx < 0) goNext(); else goPrev();
       } else if (quick && Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+        var hit = highlightAt(contents, t.clientX, t.clientY);
+        if (hit) { report('onHighlightTap', hit.id); startX = null; return; }
         // currentWidth is the CSS width Kotlin actually measured and sized the
         // rendition to (see open()/resize()) -- contents.window.innerWidth and
         // doc.documentElement.clientWidth are the same kind of page-self-reported
@@ -409,6 +493,27 @@
       }
       startX = null;
     }, { passive: true });
+  }
+
+  /*
+   * EPUB chapters are XHTML whatever the file is called, but epub.js reads
+   * one named .html with the plain HTML parser. There an empty tag such as
+   * <a id="chap03"/> never closes and swallows the rest of the chapter, so
+   * every position in it differs from what other readers save for the same
+   * text. A file that is not well-formed XHTML is still read epub.js's way.
+   */
+  function readHtmlAsXhtml(b) {
+    var load = b.load;
+    b.load = function (path) {
+      if (!b.archived || !/\.html?$/i.test(path)) return load.call(b, path);
+      return b.archive.request(b.resolve(path), 'xhtml').then(function (doc) {
+        var root = doc && doc.documentElement;
+        var sound = root && root.namespaceURI === 'http://www.w3.org/1999/xhtml' && !doc.querySelector('parsererror');
+        return sound ? doc : load.call(b, path);
+      });
+    };
+    // Percentages and the slider read chapters through their own copy of load.
+    b.locations.request = b.load;
   }
 
   function fail(e) { report('onError', String((e && e.message) || e)); }
@@ -470,6 +575,7 @@
         currentWidth = width || 0;
         anchor = cfi || null;
         book = ePub(url);
+        readHtmlAsXhtml(book);
         rendition = book.renderTo('viewer', {
           width: width || '100%', height: height || '100%', flow: 'paginated',
           spread: spreadFor(width || window.innerWidth), allowScriptedContent: false
@@ -490,8 +596,19 @@
         this.setFont(font || 'book');
         this.setLineHeight(linePct || 100);
         rendition.on('relocated', relocated);
+        rendition.on('relocated', alignHighlights);
         rendition.hooks.content.register(attachGestures);
         rendition.hooks.content.register(skipSpaces);
+        rendition.on('rendered', function (section, view) {
+          selectionCleared(); // the section that held it is gone
+          drawHighlights(view);
+        });
+        rendition.on('selected', function (cfi, contents) {
+          var text = hasSelection(contents) ? contents.window.getSelection().toString().trim() : '';
+          if (!text) return;
+          selecting = true;
+          report('onSelected', cfi, text);
+        });
         book.ready.then(function () {
           spineCount = (book.spine && book.spine.spineItems && book.spine.spineItems.length) || 1;
           toc = flatten(book.navigation && book.navigation.toc, 0, []);
@@ -552,6 +669,14 @@
       anchor = String(target).indexOf('epubcfi(') === 0 ? target : null;
       rendition.display(target).catch(fail);
     },
+    setHighlights: function (list) {
+      highlights = list || [];
+      if (rendition) rendition.views().forEach(drawHighlights);
+    },
+    clearSelection: function () {
+      if (rendition) rendition.getContents().forEach(function (c) { c.window.getSelection().removeAllRanges(); });
+      selectionCleared();
+    },
     goToPercentage: function (p) {
       if (!book || !rendition) return;
       anchor = null;
@@ -572,7 +697,11 @@
       // never shows through during a resize/layout flash.
       document.body.style.background = themes[name]['body.' + name].background;
     },
-    setFontSize: function (pct) { if (rendition) rendition.themes.fontSize(pct === 100 ? '' : pct + '%'); },
+    setFontSize: function (pct) {
+      if (!rendition) return;
+      rendition.themes.fontSize(pct === 100 ? '' : pct + '%');
+      alignSoon();
+    },
     /* 'book' keeps the publisher's fonts; the others override every element.
        A falsy value makes epub.js's Contents.css() remove the property, so the
        book's own stylesheet applies (the literal 'inherit' would override it). */
@@ -584,11 +713,13 @@
         sans: 'system-ui, Roboto, "Noto Sans", sans-serif'
       };
       rendition.themes.override('font-family', families[name] || '', name !== 'book');
+      alignSoon();
     },
     /* 100 keeps the book's own spacing; otherwise a multiplier on the font size. */
     setLineHeight: function (pct) {
       if (!rendition) return;
       rendition.themes.override('line-height', pct === 100 ? '' : (pct / 100).toFixed(2), pct !== 100);
+      alignSoon();
     }
   };
 })();

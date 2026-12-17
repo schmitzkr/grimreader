@@ -293,8 +293,11 @@ class BooksRepository @Inject constructor(
 
     private suspend fun fetchServerProgress(kind: String, bookId: Long, throwIfNoLocal: Boolean): ServerProgress = try {
         val response = api.progress(bookId)
-        val answer = serverProgress(response)
+        var answer = serverProgress(response)
         if (answer == ServerProgress.Unreachable) throw HttpException(response)
+        if (kind == KIND_EPUB && answer is ServerProgress.Found) {
+            answer = ServerProgress.Found(client().withEpubPlace(bookId, answer.body))
+        }
         progressStore.remember(kind, bookId, (answer as? ServerProgress.Found)?.body)
         answer
     } catch (e: HttpException) {

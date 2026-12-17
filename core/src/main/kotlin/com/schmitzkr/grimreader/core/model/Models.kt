@@ -194,9 +194,14 @@ data class AudiobookProgress(
 
 @Serializable
 data class EpubProgress(
-    val cfi: String,
+    /** The exact place. Null when the last one came from a device that has none to give, such as a Kobo. */
+    val cfi: String?,
     /** 0–100. */
     val percentage: Double,
+    /** The chapter's file inside the book, sent by the server; only needed when there is no [cfi]. */
+    val href: String? = null,
+    /** 0–100 within the chapter at [href]. */
+    val contentSourceProgressPercent: Double? = null,
 )
 
 @Serializable

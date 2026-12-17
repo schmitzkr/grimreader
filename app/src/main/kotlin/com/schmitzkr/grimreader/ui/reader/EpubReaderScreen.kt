@@ -164,6 +164,8 @@ data class EpubUiState(
     /** The book's URL on the asset loader's origin, once downloaded. */
     val fileUrl: String? = null,
     val initialCfi: String? = null,
+    /** Where to open when there is no CFI: the server's chapter and percentages, from a Kobo for one. */
+    val place: EpubProgress? = null,
     val cfi: String? = null,
     val percentage: Double = 0.0,
     val chapter: String = "",
@@ -300,7 +302,7 @@ class EpubReaderViewModel @Inject constructor(
                 it.copy(
                     loading = false, title = book.title,
                     fileUrl = fileUrl,
-                    initialCfi = progress?.cfi, cfi = progress?.cfi, percentage = progress?.percentage ?: 0.0,
+                    initialCfi = progress?.cfi, cfi = progress?.cfi, place = progress, percentage = progress?.percentage ?: 0.0,
                     theme = theme, fontPct = font, font = family, linePct = line,
                     canHighlight = !isFb2,
                 )
@@ -311,10 +313,13 @@ class EpubReaderViewModel @Inject constructor(
                         if (it is CancellationException) throw it
                         RemoteProgress.Unreachable
                     }
-                    when (val res = syncGate.onRemoteResolved(remote, progress) { a, b -> a?.cfi == b.cfi }) {
+                    when (val res = syncGate.onRemoteResolved(remote, progress) { a, b -> if (b.cfi != null) a?.cfi == b.cfi else a == b }) {
                         is RemoteResolution.Jump -> {
-                            state.update { it.copy(cfi = res.target.cfi, percentage = res.target.percentage) }
-                            js("reader.display(${JSONObject.quote(res.target.cfi)})")
+                            val target = res.target
+                            state.update {
+                                it.copy(initialCfi = target.cfi, cfi = target.cfi, place = target, percentage = target.percentage)
+                            }
+                            js(target.cfi?.let { "reader.display(${JSONObject.quote(it)})" } ?: "reader.displayPlace(${placeJson(target)})")
                         }
                         is RemoteResolution.Flush -> saver?.changed(res.value)
                         RemoteResolution.Ready -> {}
@@ -554,6 +559,13 @@ class EpubReaderViewModel @Inject constructor(
     }
 }
 
+/** The position the page finds for itself when there is no CFI; a missing field is left out. */
+private fun placeJson(place: EpubProgress): String = JSONObject()
+    .putOpt("href", place.href)
+    .putOpt("chapterPct", place.contentSourceProgressPercent)
+    .put("pct", place.percentage)
+    .toString()
+
 /**
  * Wraps a JS statement injected via `evaluateJavascript` so a call-site
  * error (e.g. `reader` not being defined yet, if a reader asset failed to
@@ -716,12 +728,13 @@ fun EpubReaderScreen(
         // configChanges doesn't cover) still lands on the current page, not the one the
         // book happened to be on when this screen first loaded.
         val cfi = (state.cfi ?: state.initialCfi)?.let { JSONObject.quote(it) } ?: "null"
+        val place = state.place?.let(::placeJson) ?: "null"
         val widthCss = (size.width / density).toInt()
         val heightCss = (size.height / density).toInt()
         webView?.evaluateJavascript(
             guardedEval(
                 "reader.open(${JSONObject.quote(url)}, $cfi, ${JSONObject.quote(state.theme)}, " +
-                    "${state.fontPct}, ${JSONObject.quote(state.font)}, ${state.linePct}, $widthCss, $heightCss)",
+                    "${state.fontPct}, ${JSONObject.quote(state.font)}, ${state.linePct}, $widthCss, $heightCss, $place)",
             ),
             null,
         )

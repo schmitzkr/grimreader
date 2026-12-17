@@ -297,6 +297,16 @@ class GrimmoryClient(
     suspend fun book(id: Long): Book = if (usesBrowseApi()) api.serverBook(id).toBook() else api.book(id)
 
     /**
+     * [body], a `/progress` answer, with the chapter and percentages added
+     * when the server knows the ebook's place but has no CFI for it.
+     */
+    suspend fun withEpubPlace(bookId: Long, body: JsonObject): JsonObject {
+        if (!lacksEpubPlace(body)) return body
+        val place = api.serverBookJson(bookId)["epubProgress"] as? JsonObject ?: return body
+        return JsonObject(body + ("epubProgress" to place))
+    }
+
+    /**
      * Books like this one, the closest first. 3.6.0 sends them in that
      * order; before it each came unordered as `{book, similarityScore}`.
      *

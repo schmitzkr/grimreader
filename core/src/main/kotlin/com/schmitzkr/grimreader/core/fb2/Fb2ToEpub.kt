@@ -1,5 +1,9 @@
 package com.schmitzkr.grimreader.core.fb2
 
+import com.schmitzkr.grimreader.core.epub.EPUB_PACKAGE
+import com.schmitzkr.grimreader.core.epub.escapeXml
+import com.schmitzkr.grimreader.core.epub.put
+import com.schmitzkr.grimreader.core.epub.startEpub
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -9,8 +13,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Base64
 import java.util.UUID
-import java.util.zip.CRC32
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.xml.XMLConstants
@@ -213,29 +215,13 @@ object Fb2ToEpub {
 
     private fun write(book: Fb2Book, output: OutputStream) {
         ZipOutputStream(output).use { zip ->
-            val mimetype = "application/epub+zip".toByteArray()
-            zip.putNextEntry(ZipEntry("mimetype").apply {
-                method = ZipEntry.STORED
-                size = mimetype.size.toLong()
-                compressedSize = size
-                crc = CRC32().apply { update(mimetype) }.value
-            })
-            zip.write(mimetype)
-            zip.closeEntry()
-            zip.put("META-INF/container.xml", CONTAINER)
-            zip.put("OEBPS/content.opf", opf(book))
+            zip.startEpub()
+            zip.put(EPUB_PACKAGE, opf(book))
             zip.put("OEBPS/nav.xhtml", nav(book))
             zip.put("OEBPS/style.css", CSS)
             book.chapters.forEach { c -> zip.put("OEBPS/text/${c.file}", chapter(book, c)) }
             book.images.forEach { i -> zip.put("OEBPS/images/${i.id}", i.bytes) }
         }
-    }
-
-    private fun ZipOutputStream.put(name: String, text: String) = put(name, text.toByteArray())
-    private fun ZipOutputStream.put(name: String, bytes: ByteArray) {
-        putNextEntry(ZipEntry(name))
-        write(bytes)
-        closeEntry()
     }
 
     private fun opf(book: Fb2Book): String = buildString {
@@ -414,21 +400,7 @@ object Fb2ToEpub {
 
     internal fun safeName(id: String): String = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
-    internal fun esc(s: String): String = buildString(s.length) {
-        for (ch in s) when (ch) {
-            '&' -> append("&amp;")
-            '<' -> append("&lt;")
-            '>' -> append("&gt;")
-            '"' -> append("&quot;")
-            else -> append(ch)
-        }
-    }
-
-    private const val CONTAINER = """<?xml version="1.0" encoding="utf-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
-</container>
-"""
+    private fun esc(s: String): String = escapeXml(s)
 
     private const val XHTML_HEAD = """<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>

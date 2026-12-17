@@ -109,6 +109,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.webkit.WebViewAssetLoader
 import com.schmitzkr.grimreader.BuildConfig
 import com.schmitzkr.grimreader.core.fb2.Fb2ToEpub
+import com.schmitzkr.grimreader.core.kindle.KindleBookException
+import com.schmitzkr.grimreader.core.kindle.KindleToEpub
 import com.schmitzkr.grimreader.core.model.Bookmark
 import com.schmitzkr.grimreader.core.model.EpubProgress
 import com.schmitzkr.grimreader.core.model.Highlight
@@ -137,6 +139,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -239,24 +243,31 @@ class EpubReaderViewModel @Inject constructor(
         runCatching {
             downloads.awaitReady()
             // A downloaded copy opens straight from disk without waiting on the server.
-            val local = downloads.record(bookId)?.takeIf { (it.kind == "EPUB" || it.kind == "FB2") && (requestedFileId == null || requestedFileId == it.fileId) }
+            val local = downloads.record(bookId)?.takeIf { it.kind in OPENS_HERE && (requestedFileId == null || requestedFileId == it.fileId) }
             val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
             val chosen = requestedFileId?.let { id -> book.files.firstOrNull { it.id == id } }
             bookFileId = chosen?.id ?: local?.fileId ?: book.ebookFileId
-            val isFb2 = local?.kind == "FB2" ||
-                (local == null && (chosen?.bookType ?: book.files.firstOrNull { it.id == bookFileId }?.bookType ?: book.primaryFileType) == "FB2")
+            val format = local?.kind ?: chosen?.bookType ?: book.files.firstOrNull { it.id == bookFileId }?.bookType ?: book.primaryFileType
+            // No server route renders these; each is converted here into the EPUB the reader shows.
+            val convert: ((File, File) -> Unit)? = when (format) {
+                "FB2" -> Fb2ToEpub::convert
+                "AZW3", "MOBI" -> KindleToEpub::convert
+                else -> null
+            }
+            // The web reader builds its own pages from an FB2, so places inside them differ.
+            val canHighlight = format != "FB2"
             val localFile = local?.let { downloads.localBookFile(bookId) }
             val fileUrl = withContext(Dispatchers.IO) {
-                if (localFile != null && !isFb2) {
+                if (localFile != null && convert == null) {
                     "$ORIGIN/downloads/${book.id}/${localFile.name}"
                 } else {
                     val dir = File(context.cacheDir, "books").apply { mkdirs() }
                     val suffix = bookFileId?.let { "_$it" } ?: ""
                     val epub = File(dir, "epub_${book.id}$suffix.epub")
-                    if (!epub.exists() || epub.length() == 0L) {
-                        if (isFb2) {
-                            // No server route renders FB2; convert it here into the EPUB the reader shows.
-                            val fb2 = localFile ?: File(dir, "fb2_${book.id}$suffix.fb2").also { f ->
+                    // A conversion can't be interrupted, so reopening the book waits for the one still running.
+                    preparing.withLock { if (!epub.exists() || epub.length() == 0L) {
+                        if (convert != null) {
+                            val source = localFile ?: File(dir, "source_${book.id}$suffix").also { f ->
                                 if (!f.exists() || f.length() == 0L) books.downloadToFile(book, bookFileId, f)
                             }
                             // Convert into a temp file and rename on success, so a failed or
@@ -265,17 +276,19 @@ class EpubReaderViewModel @Inject constructor(
                             val part = File(dir, epub.name + ".part")
                             var converted = false
                             try {
-                                Fb2ToEpub.convert(fb2, part)
+                                convert(source, part)
                                 epub.delete()
                                 check(part.renameTo(epub)) { "Could not finalise converted EPUB" }
                                 converted = true
                             } finally {
                                 if (!converted) part.delete()
+                                // Either the EPUB is read from here on, or a retry should fetch a fresh copy.
+                                if (localFile == null) source.delete()
                             }
                         } else {
                             books.downloadToFile(book, bookFileId, epub)
                         }
-                    }
+                    } }
                     "$ORIGIN/books/${epub.name}"
                 }
             }
@@ -304,7 +317,7 @@ class EpubReaderViewModel @Inject constructor(
                     fileUrl = fileUrl,
                     initialCfi = progress?.cfi, cfi = progress?.cfi, place = progress, percentage = progress?.percentage ?: 0.0,
                     theme = theme, fontPct = font, font = family, linePct = line,
-                    canHighlight = !isFb2,
+                    canHighlight = canHighlight,
                 )
             }
             if (pendingRemote != null) {
@@ -328,9 +341,12 @@ class EpubReaderViewModel @Inject constructor(
             }
             if (network.isOnline.value) {
                 loadBookmarks()
-                if (!isFb2) loadHighlights()
+                if (canHighlight) loadHighlights()
             }
-        }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
+        }.onFailure { e ->
+            val hint = if (e is KindleBookException) " You can open it with another app from the book's page." else ""
+            state.update { it.copy(loading = false, error = friendlyError(e) + hint) }
+        }
     }
 
     /**
@@ -556,6 +572,11 @@ class EpubReaderViewModel @Inject constructor(
         const val ASSET_HOST = "appassets.androidplatform.net"
         const val ORIGIN = "https://$ASSET_HOST"
         const val PAGE = "$ORIGIN/assets/reader/index.html"
+
+        private val preparing = Mutex()
+
+        /** Downloaded kinds this reader shows, as they are or converted. */
+        private val OPENS_HERE = setOf("EPUB", "FB2", "AZW3", "MOBI")
     }
 }
 

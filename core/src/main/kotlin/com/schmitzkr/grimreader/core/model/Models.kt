@@ -137,11 +137,14 @@ data class BookFile(
     val reader: FileReader?
         get() = when (bookType) {
             "AUDIOBOOK" -> FileReader.AUDIO
-            "EPUB", "FB2" -> FileReader.EPUB
+            "EPUB", "FB2", "AZW3", "MOBI" -> FileReader.EPUB
             "PDF" -> FileReader.PDF
             "CBX" -> FileReader.CBX
             else -> null
         }
+
+    /** Converted on the device with best effort, so another app may still do better, or be the only way. */
+    val isKindle: Boolean get() = bookType == "AZW3" || bookType == "MOBI"
 
     val displayName: String get() = fileName ?: (bookType ?: extension ?: "File")
 }

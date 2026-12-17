@@ -61,6 +61,7 @@ import com.schmitzkr.grimreader.core.model.FileReader
 import com.schmitzkr.grimreader.core.model.PageFormat
 import com.schmitzkr.grimreader.core.model.ReadingTarget
 import com.schmitzkr.grimreader.core.model.readingTarget
+import com.schmitzkr.grimreader.core.model.reads
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.HorizontalDivider
@@ -90,6 +91,7 @@ import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -97,6 +99,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlinx.coroutines.withContext
 
 private const val MESSAGE_FLASH_MS = 5_000L
 
@@ -156,7 +159,7 @@ class BookDetailViewModel @Inject constructor(
     val opening = MutableStateFlow<Long?>(null)
 
     /**
-     * For a format with no reader here (MOBI, AZW3, supplementary files):
+     * For a format with no reader here (supplementary files), or a Kindle book that another app shows better:
      * fetch the file into the cache and hand it to whatever app can show it.
      */
     fun openWith(book: Book, file: BookFile) {
@@ -174,7 +177,11 @@ class BookDetailViewModel @Inject constructor(
                 }
                 val dir = File(context.cacheDir, "share").apply { mkdirs() }
                 val target = File(dir, "${book.id}-${file.id}.$ext")
-                if (!target.exists() || target.length() == 0L) books.downloadToFile(book, file.id, target)
+                if (!target.exists() || target.length() == 0L) {
+                    val downloaded = downloads.localBookFile(book.id)?.takeIf { downloads.record(book.id)?.fileId == file.id }
+                    if (downloaded != null) withContext(Dispatchers.IO) { downloaded.copyTo(target, overwrite = true) }
+                    else books.downloadToFile(book, file.id, target)
+                }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
                 val view = Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, mime)
@@ -456,6 +463,19 @@ fun BookDetailScreen(
                             )
                         }
                     }
+                    val kindleFile = (book.readingTarget as? ReadingTarget.Ebook)?.let { t -> book.files.firstOrNull { it.id == t.fileId && it.isKindle } }
+                    if (kindleFile != null) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { vm.openWith(book, kindleFile) },
+                            enabled = opening == null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (opening != null) "Fetching…" else "Open with another app")
+                        }
+                    }
                     // Audio, ebooks and comics alike can be kept on the device.
                     if (DownloadManager.kindOf(book) != null) {
                         Spacer(Modifier.height(10.dp))
@@ -510,9 +530,10 @@ fun BookDetailScreen(
                                     if (i > 0) HorizontalDivider()
                                     FileRow(
                                         file = file,
+                                        reads = book.reads(file),
                                         busy = opening == file.id,
                                         onOpen = {
-                                            when (file.reader) {
+                                            when (file.reader.takeIf { book.reads(file) }) {
                                                 FileReader.AUDIO -> { vm.play(book.id); onOpenPlayer() }
                                                 FileReader.EPUB -> onOpenEpub(file.id)
                                                 FileReader.PDF -> onOpenReader(PageFormat.PDF)
@@ -520,6 +541,7 @@ fun BookDetailScreen(
                                                 null -> vm.openWith(book, file)
                                             }
                                         },
+                                        onOpenWith = { vm.openWith(book, file) },
                                     )
                                 }
                             }
@@ -589,7 +611,7 @@ fun BookDetailScreen(
 }
 
 @Composable
-private fun FileRow(file: BookFile, busy: Boolean, onOpen: () -> Unit) {
+private fun FileRow(file: BookFile, reads: Boolean, busy: Boolean, onOpen: () -> Unit, onOpenWith: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -607,12 +629,15 @@ private fun FileRow(file: BookFile, busy: Boolean, onOpen: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (reads && file.isKindle) {
+            TextButton(onClick = onOpenWith, enabled = !busy) { Text("Open with…") }
+        }
         TextButton(onClick = onOpen, enabled = !busy) {
             Text(
                 when {
                     busy -> "Fetching…"
-                    file.reader == FileReader.AUDIO -> "Listen"
-                    file.reader != null -> "Read"
+                    reads && file.reader == FileReader.AUDIO -> "Listen"
+                    reads -> "Read"
                     else -> "Open with…"
                 },
             )
@@ -621,7 +646,6 @@ private fun FileRow(file: BookFile, busy: Boolean, onOpen: () -> Unit) {
 }
 
 private fun noReaderExplainer(type: String?): String = when (type) {
-    "MOBI", "AZW3" -> "GrimReader has no $type reader yet. Open it with another app, or ask your server admin to add an EPUB copy of this book."
     null -> "This book has no readable file."
     else -> "GrimReader has no $type reader yet. Open it with another app instead."
 }

@@ -8,6 +8,7 @@ import com.schmitzkr.grimreader.core.model.Bookmark
 import com.schmitzkr.grimreader.core.model.BrowsePage
 import com.schmitzkr.grimreader.core.model.ComicPageSize
 import com.schmitzkr.grimreader.core.model.CurrentUser
+import com.schmitzkr.grimreader.core.model.FacetGroups
 import com.schmitzkr.grimreader.core.model.FilterOptions
 import com.schmitzkr.grimreader.core.model.HealthcheckResponse
 import com.schmitzkr.grimreader.core.model.Highlight
@@ -90,7 +91,36 @@ interface GrimmoryApi {
         @Query("query") query: String? = null,
         @Query("page") page: Int = 0,
         @Query("size") size: Int = BROWSE_PAGE_SIZE,
+        /** One book for each series: its first, with the ids of them all. */
+        @Query("collapse_series") collapseSeries: Boolean? = null,
     ): BrowsePage<ServerBook>
+
+    /** The values of one filter among the books matching [facet]. Only the named ones, such as `series`, come in pages. */
+    @GET("books/facets/{name}")
+    suspend fun bookFacet(
+        @Path("name") name: String,
+        @Query("facet") facet: List<String>? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = BROWSE_PAGE_SIZE,
+    ): FacetGroups
+
+    @GET("authors/page")
+    suspend fun authorsPage(
+        @Query("sort") sort: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = BROWSE_PAGE_SIZE,
+    ): BrowsePage<Author>
+
+    /** Without the book count and photo flag, which only the list has. */
+    @GET("authors/{id}")
+    suspend fun serverAuthor(@Path("id") id: Long): Author
+
+    @GET("shelves")
+    suspend fun serverShelves(): List<Shelf>
+
+    /** The one route outside `/api/v1`. */
+    @GET("../magic-shelves")
+    suspend fun serverMagicShelves(): List<MagicShelf>
 
     /** One book, on 3.6.0 and later. The description is left out unless asked for. */
     @GET("books/{id}")

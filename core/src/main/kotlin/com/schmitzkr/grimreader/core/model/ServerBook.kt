@@ -51,6 +51,8 @@ data class ServerBook(
      * though the server still has a position: never read that as "not started".
      */
     val audiobookProgress: ServerPercentage? = null,
+    /** Only when series are collapsed: every book of the series this one stands for. */
+    val seriesBookIds: List<Long>? = null,
 ) {
     fun toBook(): Book = Book(
         id = id,
@@ -118,3 +120,23 @@ data class HealthcheckResponse(val data: HealthcheckData? = null)
 
 @Serializable
 data class HealthcheckData(val version: String? = null)
+
+/** `GET /books/facets/{name}`: one group, holding each value of the facet and how many books have it. */
+@Serializable
+data class FacetGroups(val links: List<FacetLink> = emptyList(), val facets: List<FacetGroup> = emptyList()) {
+    val values: List<CountedOption>
+        get() = facets.flatMap { it.links }.mapNotNull { link ->
+            link.value?.takeIf { it.isNotBlank() }?.let { CountedOption(it, link.properties?.numberOfItems ?: 0) }
+        }
+
+    val hasNext: Boolean get() = links.any { it.rel == "next" }
+}
+
+@Serializable
+data class FacetGroup(val links: List<FacetLink> = emptyList())
+
+@Serializable
+data class FacetLink(val rel: String? = null, val value: String? = null, val properties: FacetLinkProperties? = null)
+
+@Serializable
+data class FacetLinkProperties(val numberOfItems: Int = 0)

@@ -6,6 +6,7 @@ import com.schmitzkr.grimreader.core.model.PageResponse
 import com.schmitzkr.grimreader.core.model.ServerBook
 import com.schmitzkr.grimreader.core.update.isNewerVersion
 import com.schmitzkr.grimreader.core.update.parseVersion
+import java.net.URLEncoder
 
 /** The most `/books/page` sends at once; asking for more is refused. */
 const val BROWSE_PAGE_SIZE = 100
@@ -44,3 +45,26 @@ internal fun browseSort(sort: String?, dir: String?): String {
 
 internal fun BrowsePage<ServerBook>.toPageResponse(): PageResponse<Book> =
     PageResponse(content.map { it.toBook() }, page.number, page.size, page.totalElements)
+
+/** How a series name is compared, as the server ignores case in it. */
+internal fun seriesKey(name: String): String = name.trim().lowercase()
+
+/**
+ * [names] in groups that each fit one `/books/page` request: a page's worth
+ * at most, and short enough that a reverse proxy takes the URL, which many
+ * cap at 8 KB.
+ */
+internal fun requestSizedGroups(names: List<String>, maxEncoded: Int = 4_000): List<List<String>> {
+    val groups = mutableListOf<MutableList<String>>()
+    var length = 0
+    for (name in names) {
+        val encoded = URLEncoder.encode("&facet=series:$name", "UTF-8").length
+        if (groups.isEmpty() || groups.last().size == BROWSE_PAGE_SIZE || length + encoded > maxEncoded) {
+            groups += mutableListOf<String>()
+            length = 0
+        }
+        groups.last() += name
+        length += encoded
+    }
+    return groups
+}

@@ -1,16 +1,20 @@
 package com.schmitzkr.grimreader.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.schmitzkr.grimreader.data.ThemeMode
@@ -21,6 +25,7 @@ import com.schmitzkr.grimreader.data.ThemeMode
  * around it stays neutral.
  */
 enum class Accent(val label: String, val color: Color) {
+    SYSTEM("System accent (Material You)", Color.Unspecified),
     VIOLET("Violet", Color(0xFF8B7CF6)),
     EMBER("Ember", Color(0xFFF08A24)),
     TEAL("Teal", Color(0xFF3FA9A2)),
@@ -29,7 +34,8 @@ enum class Accent(val label: String, val color: Color) {
     SLATE("Slate", Color(0xFF8A96A8));
 
     companion object {
-        fun byName(name: String?): Accent = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VIOLET
+        fun byName(name: String?): Accent =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VIOLET
     }
 }
 
@@ -40,39 +46,64 @@ private fun contrastRatio(a: Color, b: Color): Float {
     return maxOf(l1, l2) / minOf(l1, l2)
 }
 
-/**
- * Whichever of white or near-black text actually reads better against
- * [background], by contrast ratio rather than a fixed luminance cutoff --
- * every one of the six accents below 0.4 luminance still contrasts about
- * twice as well with near-black text as with white, so a flat threshold
- * picked white for all of them regardless.
- */
+private const val TextContrast = 4.5f
+private val LightSurfaceContainerHighest = Color(0xFFE0E0E0)
+private val DarkSurfaceBright = Color(0xFF2A2A2A)
+private val LightOnSurface = Color(0xFF1A1A1A)
+private val DarkOnSurface = Color(0xFFECECEC)
+
+/** Choose text for a filled accent control. */
 fun onColorFor(background: Color): Color {
     val nearBlack = Color(0xFF111111)
-    return if (contrastRatio(background, Color.White) >= contrastRatio(background, nearBlack)) Color.White else nearBlack
+    val whiteContrast = contrastRatio(background, Color.White)
+    val nearBlackContrast = contrastRatio(background, nearBlack)
+    return when {
+        maxOf(whiteContrast, nearBlackContrast) < TextContrast -> Color.Black
+        whiteContrast >= nearBlackContrast -> Color.White
+        else -> nearBlack
+    }
+}
+
+private fun readableAccent(accent: Color, dark: Boolean): Color {
+    // Use the lightest dark surface or darkest light surface as the baseline.
+    val surface = if (dark) DarkSurfaceBright else LightSurfaceContainerHighest
+    if (contrastRatio(accent, surface) >= TextContrast) return accent
+
+    val tint = if (dark) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val amount = (low + high) / 2
+        val candidate = tint.copy(alpha = amount).compositeOver(accent)
+        if (contrastRatio(candidate, surface) >= TextContrast) high = amount else low = amount
+    }
+    return tint.copy(alpha = high).compositeOver(accent)
 }
 
 /**
  * Neutral grey surfaces (or pure black on OLED), one accent, no tonal tint
  * anywhere. Selection colours are a wash of the accent over the surface.
  */
-fun grimScheme(dark: Boolean, accent: Accent, oledBlack: Boolean): ColorScheme {
-    val a = accent.color
-    val onA = onColorFor(a)
+private fun grimScheme(dark: Boolean, accent: Color, oledBlack: Boolean): ColorScheme {
+    val onA = onColorFor(accent)
+    val inverseAccent = readableAccent(accent, dark = !dark)
     return if (dark) {
         val surface = if (oledBlack) Color.Black else Color(0xFF0E0E0E)
-        val onSurface = Color(0xFFECECEC)
+        val onSurface = DarkOnSurface
+        val accentContainer = accent.copy(alpha = 0.32f).compositeOver(surface)
         darkColorScheme(
-            primary = a,
+            primary = accent,
             onPrimary = onA,
-            secondary = a,
+            secondary = accent,
             onSecondary = onA,
-            tertiary = a,
+            tertiary = accent,
             onTertiary = onA,
-            primaryContainer = a.copy(alpha = 0.32f).compositeOver(surface),
+            primaryContainer = accentContainer,
             onPrimaryContainer = onSurface,
-            secondaryContainer = a.copy(alpha = 0.24f).compositeOver(surface),
+            secondaryContainer = accent.copy(alpha = 0.24f).compositeOver(surface),
             onSecondaryContainer = onSurface,
+            tertiaryContainer = accentContainer,
+            onTertiaryContainer = onSurface,
             surface = surface,
             onSurface = onSurface,
             background = surface,
@@ -82,8 +113,11 @@ fun grimScheme(dark: Boolean, accent: Accent, oledBlack: Boolean): ColorScheme {
             outline = Color(0xFF3A3A3A),
             outlineVariant = if (oledBlack) Color(0xFF1C1C1C) else Color(0xFF262626),
             surfaceTint = Color.Transparent,
+            inverseSurface = LightSurfaceContainerHighest,
+            inverseOnSurface = LightOnSurface,
+            inversePrimary = inverseAccent,
             surfaceDim = surface,
-            surfaceBright = Color(0xFF2A2A2A),
+            surfaceBright = DarkSurfaceBright,
             surfaceContainerLowest = if (oledBlack) Color.Black else Color(0xFF0A0A0A),
             surfaceContainerLow = if (oledBlack) Color.Black else Color(0xFF141414),
             surfaceContainer = if (oledBlack) Color(0xFF050505) else Color(0xFF181818),
@@ -92,36 +126,60 @@ fun grimScheme(dark: Boolean, accent: Accent, oledBlack: Boolean): ColorScheme {
         )
     } else {
         val surface = Color(0xFFF6F6F6)
-        val onSurface = Color(0xFF1A1A1A)
+        val onSurface = LightOnSurface
+        val accentContainer = accent.copy(alpha = 0.22f).compositeOver(surface)
         lightColorScheme(
-            primary = a,
+            primary = accent,
             onPrimary = onA,
-            secondary = a,
+            secondary = accent,
             onSecondary = onA,
-            tertiary = a,
+            tertiary = accent,
             onTertiary = onA,
-            primaryContainer = a.copy(alpha = 0.22f).compositeOver(surface),
+            primaryContainer = accentContainer,
             onPrimaryContainer = onSurface,
-            secondaryContainer = a.copy(alpha = 0.18f).compositeOver(surface),
+            secondaryContainer = accent.copy(alpha = 0.18f).compositeOver(surface),
             onSecondaryContainer = onSurface,
+            tertiaryContainer = accentContainer,
+            onTertiaryContainer = onSurface,
             surface = surface,
             onSurface = onSurface,
             background = surface,
             onBackground = onSurface,
-            surfaceVariant = Color(0xFFE0E0E0),
+            surfaceVariant = LightSurfaceContainerHighest,
             onSurfaceVariant = Color(0xFF5C5C5C),
             outline = Color(0xFFBDBDBD),
             outlineVariant = Color(0xFFDADADA),
             surfaceTint = Color.Transparent,
+            inverseSurface = DarkSurfaceBright,
+            inverseOnSurface = DarkOnSurface,
+            inversePrimary = inverseAccent,
             surfaceDim = Color(0xFFE4E4E4),
             surfaceBright = Color.White,
             surfaceContainerLowest = Color.White,
             surfaceContainerLow = Color(0xFFF1F1F1),
             surfaceContainer = Color(0xFFECECEC),
             surfaceContainerHigh = Color(0xFFE6E6E6),
-            surfaceContainerHighest = Color(0xFFE0E0E0),
+            surfaceContainerHighest = LightSurfaceContainerHighest,
         )
     }
+}
+
+@Composable
+internal fun ThemeMode.isDarkTheme(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+@Composable
+internal fun Accent.resolveColor(dark: Boolean): Color {
+    val base = when {
+        this != Accent.SYSTEM -> color
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Accent.VIOLET.color
+        dark -> dynamicDarkColorScheme(LocalContext.current).primary
+        else -> dynamicLightColorScheme(LocalContext.current).primary
+    }
+    return readableAccent(base, dark)
 }
 
 @Composable
@@ -131,12 +189,8 @@ fun GrimReaderTheme(
     oledBlack: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val dark = when (mode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-    val scheme = grimScheme(dark, accent, oledBlack)
+    val dark = mode.isDarkTheme()
+    val scheme = grimScheme(dark, accent.resolveColor(dark), oledBlack)
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

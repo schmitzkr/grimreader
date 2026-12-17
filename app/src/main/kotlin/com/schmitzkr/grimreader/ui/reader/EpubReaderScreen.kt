@@ -24,21 +24,19 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -64,15 +62,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -101,7 +98,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -126,6 +123,7 @@ import com.schmitzkr.grimreader.data.Settings
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
+import com.schmitzkr.grimreader.ui.components.MessageSnackbar
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -211,6 +209,7 @@ class EpubReaderViewModel @Inject constructor(
 ) : ViewModel() {
     val state = MutableStateFlow(EpubUiState())
     val keepScreenOn = settings.keepScreenOn
+
     /** JavaScript for the page, in order. */
     val commands = MutableSharedFlow<String>(extraBufferCapacity = 32)
     private var bookId = -1L
@@ -237,12 +236,17 @@ class EpubReaderViewModel @Inject constructor(
         runCatching {
             downloads.awaitReady()
             // A downloaded copy opens straight from disk without waiting on the server.
-            val local = downloads.record(bookId)?.takeIf { (it.kind == "EPUB" || it.kind == "FB2") && (requestedFileId == null || requestedFileId == it.fileId) }
-            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
+            val local = downloads.record(bookId)
+                ?.takeIf { (it.kind == "EPUB" || it.kind == "FB2") && (requestedFileId == null || requestedFileId == it.fileId) }
+            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse {
+                downloads.record(bookId)?.book ?: throw it
+            }
             val chosen = requestedFileId?.let { id -> book.files.firstOrNull { it.id == id } }
             bookFileId = chosen?.id ?: local?.fileId ?: book.ebookFileId
             val isFb2 = local?.kind == "FB2" ||
-                (local == null && (chosen?.bookType ?: book.files.firstOrNull { it.id == bookFileId }?.bookType ?: book.primaryFileType) == "FB2")
+                    (local == null && (chosen?.bookType
+                        ?: book.files.firstOrNull { it.id == bookFileId }?.bookType
+                        ?: book.primaryFileType) == "FB2")
             val localFile = local?.let { downloads.localBookFile(bookId) }
             val fileUrl = withContext(Dispatchers.IO) {
                 if (localFile != null && !isFb2) {
@@ -254,9 +258,14 @@ class EpubReaderViewModel @Inject constructor(
                     if (!epub.exists() || epub.length() == 0L) {
                         if (isFb2) {
                             // No server route renders FB2; convert it here into the EPUB the reader shows.
-                            val fb2 = localFile ?: File(dir, "fb2_${book.id}$suffix.fb2").also { f ->
-                                if (!f.exists() || f.length() == 0L) books.downloadToFile(book, bookFileId, f)
-                            }
+                            val fb2 =
+                                localFile ?: File(dir, "fb2_${book.id}$suffix.fb2").also { f ->
+                                    if (!f.exists() || f.length() == 0L) books.downloadToFile(
+                                        book,
+                                        bookFileId,
+                                        f
+                                    )
+                                }
                             // Convert into a temp file and rename on success, so a failed or
                             // interrupted conversion never leaves a partial EPUB that passes
                             // the exists()/length() cache check above.
@@ -279,7 +288,11 @@ class EpubReaderViewModel @Inject constructor(
             }
             remoteProgressJob?.cancel()
             val progressLoad = runCatching {
-                books.loadEpubProgress(bookId, preferLocal = local != null, remoteScope = viewModelScope)
+                books.loadEpubProgress(
+                    bookId,
+                    preferLocal = local != null,
+                    remoteScope = viewModelScope
+                )
             }.getOrElse {
                 if (it is CancellationException) throw it
                 ProgressLoad(null)
@@ -298,10 +311,16 @@ class EpubReaderViewModel @Inject constructor(
             )
             state.update {
                 it.copy(
-                    loading = false, title = book.title,
+                    loading = false,
+                    title = book.title,
                     fileUrl = fileUrl,
-                    initialCfi = progress?.cfi, cfi = progress?.cfi, percentage = progress?.percentage ?: 0.0,
-                    theme = theme, fontPct = font, font = family, linePct = line,
+                    initialCfi = progress?.cfi,
+                    cfi = progress?.cfi,
+                    percentage = progress?.percentage ?: 0.0,
+                    theme = theme,
+                    fontPct = font,
+                    font = family,
+                    linePct = line,
                     canHighlight = !isFb2,
                 )
             }
@@ -311,11 +330,18 @@ class EpubReaderViewModel @Inject constructor(
                         if (it is CancellationException) throw it
                         RemoteProgress.Unreachable
                     }
-                    when (val res = syncGate.onRemoteResolved(remote, progress) { a, b -> a?.cfi == b.cfi }) {
+                    when (val res =
+                        syncGate.onRemoteResolved(remote, progress) { a, b -> a?.cfi == b.cfi }) {
                         is RemoteResolution.Jump -> {
-                            state.update { it.copy(cfi = res.target.cfi, percentage = res.target.percentage) }
+                            state.update {
+                                it.copy(
+                                    cfi = res.target.cfi,
+                                    percentage = res.target.percentage
+                                )
+                            }
                             js("reader.display(${JSONObject.quote(res.target.cfi)})")
                         }
+
                         is RemoteResolution.Flush -> saver?.changed(res.value)
                         RemoteResolution.Ready -> {}
                     }
@@ -338,14 +364,26 @@ class EpubReaderViewModel @Inject constructor(
 
     fun relocated(cfi: String, percentage: Double, chapter: String, pageLabel: String) {
         if (state.value.exiting) return
-        state.update { it.copy(cfi = cfi, percentage = percentage, chapter = chapter, pageLabel = pageLabel) }
+        state.update {
+            it.copy(
+                cfi = cfi,
+                percentage = percentage,
+                chapter = chapter,
+                pageLabel = pageLabel
+            )
+        }
         val current = EpubProgress(cfi, percentage)
         if (syncGate.onPositionChanged(current, isUserMove = false)) saver?.changed(current)
         foreground()
     }
 
     fun ready(tocJson: String) {
-        val toc = runCatching { json.decodeFromString(ListSerializer(TocEntry.serializer()), tocJson) }.getOrDefault(emptyList())
+        val toc = runCatching {
+            json.decodeFromString(
+                ListSerializer(TocEntry.serializer()),
+                tocJson
+            )
+        }.getOrDefault(emptyList())
         state.update { it.copy(toc = toc) }
     }
 
@@ -363,12 +401,25 @@ class EpubReaderViewModel @Inject constructor(
 
     // ── Commands to the page ──────────────────────────────────────────────
 
-    private fun js(script: String) { commands.tryEmit(script) }
+    private fun js(script: String) {
+        commands.tryEmit(script)
+    }
 
-    fun next() { syncGate.markUserMoved(); js("reader.next()") }
-    fun prev() { syncGate.markUserMoved(); js("reader.prev()") }
-    fun goTo(target: String) { syncGate.markUserMoved(); js("reader.display(${JSONObject.quote(target)})") }
-    fun goToPercentage(p: Double) { syncGate.markUserMoved(); js("reader.goToPercentage($p)") }
+    fun next() {
+        syncGate.markUserMoved(); js("reader.next()")
+    }
+
+    fun prev() {
+        syncGate.markUserMoved(); js("reader.prev()")
+    }
+
+    fun goTo(target: String) {
+        syncGate.markUserMoved(); js("reader.display(${JSONObject.quote(target)})")
+    }
+
+    fun goToPercentage(p: Double) {
+        syncGate.markUserMoved(); js("reader.goToPercentage($p)")
+    }
 
     fun setTheme(name: String) {
         state.update { it.copy(theme = name) }
@@ -577,17 +628,42 @@ private fun guardedEval(js: String): String =
  */
 private class ReaderBridge(private val vm: EpubReaderViewModel, private val tapped: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    private fun onMain(block: () -> Unit) { main.post(block) }
+    private fun onMain(block: () -> Unit) {
+        main.post(block)
+    }
 
-    @JavascriptInterface fun onUserMoved() = onMain { vm.userMoved() }
-    @JavascriptInterface fun onRelocated(cfi: String, percentage: Double, chapter: String, atEnd: Boolean, pageLabel: String) = onMain { vm.relocated(cfi, percentage, chapter, pageLabel) }
-    @JavascriptInterface fun onReady(tocJson: String) = onMain { vm.ready(tocJson) }
-    @JavascriptInterface fun onLocationsReady(total: Int) = onMain { vm.locationsReady(total) }
-    @JavascriptInterface fun onError(message: String) = onMain { vm.pageError(message) }
-    @JavascriptInterface fun onTap() = onMain(tapped)
-    @JavascriptInterface fun onSelected(cfi: String, text: String) = onMain { vm.selected(cfi, text) }
-    @JavascriptInterface fun onSelectionCleared() = onMain { vm.selectionCleared() }
-    @JavascriptInterface fun onHighlightTap(id: String) = onMain { vm.openHighlight(id.toLongOrNull()) }
+    @JavascriptInterface
+    fun onUserMoved() = onMain { vm.userMoved() }
+
+    @JavascriptInterface
+    fun onRelocated(
+        cfi: String,
+        percentage: Double,
+        chapter: String,
+        atEnd: Boolean,
+        pageLabel: String
+    ) = onMain { vm.relocated(cfi, percentage, chapter, pageLabel) }
+
+    @JavascriptInterface
+    fun onReady(tocJson: String) = onMain { vm.ready(tocJson) }
+
+    @JavascriptInterface
+    fun onLocationsReady(total: Int) = onMain { vm.locationsReady(total) }
+
+    @JavascriptInterface
+    fun onError(message: String) = onMain { vm.pageError(message) }
+
+    @JavascriptInterface
+    fun onTap() = onMain(tapped)
+
+    @JavascriptInterface
+    fun onSelected(cfi: String, text: String) = onMain { vm.selected(cfi, text) }
+
+    @JavascriptInterface
+    fun onSelectionCleared() = onMain { vm.selectionCleared() }
+
+    @JavascriptInterface
+    fun onHighlightTap(id: String) = onMain { vm.openHighlight(id.toLongOrNull()) }
 }
 
 /**
@@ -617,7 +693,12 @@ private fun highlightsJson(highlights: List<Highlight>): String = JSONArray().ap
 }.toString()
 
 /** The reading-area colors a book can be shown in; matches `reader.js`'s `themes` map. */
-private data class ReaderThemeOption(val key: String, val label: String, val background: Color, val onBackground: Color)
+private data class ReaderThemeOption(
+    val key: String,
+    val label: String,
+    val background: Color,
+    val onBackground: Color
+)
 
 private val readerThemeOptions = listOf(
     ReaderThemeOption("light", "Light", Color(0xFFFFFFFF), Color(0xFF1B1B1F)),
@@ -674,8 +755,11 @@ fun EpubReaderScreen(
     LaunchedEffect(chrome) {
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (chrome) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (chrome) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(
+            WindowInsetsCompat.Type.systemBars()
+        )
     }
     // The status bar and gesture nav bar are transparent and sit directly over
     // the page background (not over ReaderBar's own themed pill), so their
@@ -721,7 +805,7 @@ fun EpubReaderScreen(
         webView?.evaluateJavascript(
             guardedEval(
                 "reader.open(${JSONObject.quote(url)}, $cfi, ${JSONObject.quote(state.theme)}, " +
-                    "${state.fontPct}, ${JSONObject.quote(state.font)}, ${state.linePct}, $widthCss, $heightCss)",
+                        "${state.fontPct}, ${JSONObject.quote(state.font)}, ${state.linePct}, $widthCss, $heightCss)",
             ),
             null,
         )
@@ -750,26 +834,45 @@ fun EpubReaderScreen(
     // takes the app's own light/dark setting, same as the mini player does,
     // per the user's own stated preference: "I think it looks better when
     // the controls match the main theme but the page can be different."
-    val pageBackground = readerThemeOptions.firstOrNull { it.key == state.theme }?.background ?: Color.White
-    Box(Modifier.fillMaxSize().background(pageBackground)) {
+    val pageBackground =
+        readerThemeOptions.firstOrNull { it.key == state.theme }?.background ?: Color.White
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(pageBackground)
+    ) {
         when {
             state.loading -> LoadingState()
             state.error != null -> ErrorState(state.error!!, onRetry = { vm.retry() })
             else -> AndroidView(
                 // systemBarsIgnoringVisibility keeps the padding constant while the bars are hidden,
                 // so toggling the chrome never changes the measured size (and so never re-paginates).
-                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility).padding(bottom = READER_FOOTER_HEIGHT).onSizeChanged { webViewSizePx = it },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
+                    .padding(bottom = READER_FOOTER_HEIGHT)
+                    .onSizeChanged { webViewSizePx = it },
                 factory = { ctx ->
                     val loader = WebViewAssetLoader.Builder()
                         .setDomain(EpubReaderViewModel.ASSET_HOST)
                         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
                         .addPathHandler(
                             "/books/",
-                            MimeCorrectingPathHandler(WebViewAssetLoader.InternalStoragePathHandler(ctx, File(ctx.cacheDir, "books")), readerMimeOverrides),
+                            MimeCorrectingPathHandler(
+                                WebViewAssetLoader.InternalStoragePathHandler(
+                                    ctx,
+                                    File(ctx.cacheDir, "books")
+                                ), readerMimeOverrides
+                            ),
                         )
                         .addPathHandler(
                             "/downloads/",
-                            MimeCorrectingPathHandler(WebViewAssetLoader.InternalStoragePathHandler(ctx, File(ctx.filesDir, "downloads")), readerMimeOverrides),
+                            MimeCorrectingPathHandler(
+                                WebViewAssetLoader.InternalStoragePathHandler(
+                                    ctx,
+                                    File(ctx.filesDir, "downloads")
+                                ), readerMimeOverrides
+                            ),
                         )
                         .build()
                     // Debug builds only: lets `chrome://inspect` on a connected computer attach
@@ -790,28 +893,49 @@ fun EpubReaderScreen(
                             // Threat: book content is untrusted, and anything the asset loader does not
                             // serve would otherwise hit the real network (tracking beacons via CSS/img/
                             // font URLs). Refuse every request that is not on the asset origin.
-                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                            override fun shouldInterceptRequest(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): WebResourceResponse? {
                                 val url = request.url
                                 if (url.scheme == "blob" || url.scheme == "data") return null
-                                if (url.scheme == "https" && url.host == EpubReaderViewModel.ASSET_HOST) return loader.shouldInterceptRequest(url)
-                                return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), null)
+                                if (url.scheme == "https" && url.host == EpubReaderViewModel.ASSET_HOST) return loader.shouldInterceptRequest(
+                                    url
+                                )
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    403,
+                                    "Blocked",
+                                    emptyMap(),
+                                    null
+                                )
                             }
 
                             // Threat: a <meta http-equiv=refresh>, link or script-free redirect in a
                             // chapter could navigate the page area to attacker content (in-app spoofing).
                             // The reader has no external-link mechanism, so every navigation off the
                             // asset origin is simply blocked.
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): Boolean {
                                 val url = request.url
                                 return !(url.scheme == "https" && url.host == EpubReaderViewModel.ASSET_HOST)
                             }
-                            override fun onPageFinished(view: WebView, url: String?) { pageLoaded = true }
+
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                pageLoaded = true
+                            }
                         }
                         // epub.js/JSZip errors and any other page console output are otherwise
                         // invisible: a book that fails to render leaves no trace anywhere.
                         webChromeClient = object : WebChromeClient() {
                             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                                Log.d("EpubReader", "console: ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
+                                Log.d(
+                                    "EpubReader",
+                                    "console: ${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                                )
                                 return true
                             }
                         }
@@ -834,25 +958,63 @@ fun EpubReaderScreen(
             // Footer in the strip reserved under the page while the chrome is hidden: where you are, at a
             // glance. With the chrome shown the bottom bar carries the same info, so this would only ghost
             // behind it; the strip stays reserved (WebView padding) so nothing re-paginates.
-            val footerColor = if (pageBackground.luminance() > 0.5f) Color(0xFF55555C) else Color(0xFFA8A8B0)
-            val footer = listOf(state.chapter, state.pageLabel, "${state.percentage.toInt()}%").filter { it.isNotBlank() }.joinToString("  ·  ")
+            val footerColor =
+                if (pageBackground.luminance() > 0.5f) Color(0xFF55555C) else Color(0xFFA8A8B0)
+            val footer = listOf(
+                state.chapter,
+                state.pageLabel,
+                "${state.percentage.toInt()}%"
+            ).filter { it.isNotBlank() }.joinToString("  ·  ")
             Text(
-                footer, color = footerColor, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 24.dp).height(READER_FOOTER_HEIGHT),
+                footer,
+                color = footerColor,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .height(READER_FOOTER_HEIGHT),
             )
         }
-        AnimatedVisibility(visible = chrome && !state.loading, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            ReaderBar(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
+        AnimatedVisibility(
+            visible = chrome && !state.loading,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            ReaderBar(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 8.dp)
+            ) {
                 IconButton(onClick = exit) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
-                    Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     if (state.chapter.isNotBlank()) {
-                        Text(state.chapter, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            state.chapter,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 val here = state.bookmarks.any { it.cfi == state.cfi }
                 IconButton(onClick = { if (!here) vm.addBookmark(); sheet = "bookmarks" }) {
-                    Icon(if (here) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Bookmarks", tint = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        if (here) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        "Bookmarks",
+                        tint = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 // Four actions leave a narrow phone's title only a word or two, so below
                 // COMPACT_BAR_WIDTH the two used least move into a menu.
@@ -882,21 +1044,49 @@ fun EpubReaderScreen(
                 }
             }
         }
-        AnimatedVisibility(visible = chrome && !state.loading && state.selection == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            ReaderBar(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
+        AnimatedVisibility(
+            visible = chrome && !state.loading && state.selection == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            ReaderBar(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 8.dp)
+            ) {
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = vm::prev) { Icon(Icons.Rounded.ChevronLeft, "Previous page") }
+                        IconButton(onClick = vm::prev) {
+                            Icon(
+                                Icons.Rounded.ChevronLeft,
+                                "Previous page"
+                            )
+                        }
                         Slider(
                             value = drag ?: (state.percentage / 100).toFloat().coerceIn(0f, 1f),
                             onValueChange = { drag = it },
-                            onValueChangeFinished = { drag?.let { vm.goToPercentage(it * 100.0) }; drag = null },
-                            modifier = Modifier.weight(1f).semantics {
-                                contentDescription = "Reading position"
-                                stateDescription = listOf("${(drag?.times(100) ?: state.percentage).toInt()}%", state.pageLabel).filter { it.isNotBlank() }.joinToString(", ")
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    contentDescription = "Reading position"
+                                    stateDescription = listOf(
+                                        "${(drag?.times(100) ?: state.percentage).toInt()}%",
+                                        state.pageLabel
+                                    ).filter { it.isNotBlank() }.joinToString(", ")
+                                },
+                            onValueChangeFinished = {
+                                drag?.let { vm.goToPercentage(it * 100.0) }
+                                drag = null
                             },
                         )
-                        IconButton(onClick = vm::next) { Icon(Icons.Rounded.ChevronRight, "Next page") }
+                        IconButton(onClick = vm::next) {
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                "Next page"
+                            )
+                        }
                     }
                     // The numbers sit under the slider so it gets the bar's full width.
                     // While dragging, the chapter and page it would land on replace the
@@ -911,9 +1101,13 @@ fun EpubReaderScreen(
                     val d = drag
                     val percent = "${((d?.times(100)) ?: state.percentage).toInt()}%"
                     val detail = if (d != null) {
-                        val chapter = toc.takeIf { it.isNotEmpty() }?.let { it[(d * it.size).toInt().coerceIn(0, it.size - 1)].label }
-                        val page = total?.takeIf { it > 0 }?.let { (d * it).toInt().coerceIn(0, it - 1) + 1 }
-                        listOfNotNull(chapter?.takeIf { it.isNotBlank() }, page?.let { p -> "p.$p${total?.let { "/$it" } ?: ""}" })
+                        val chapter = toc.takeIf { it.isNotEmpty() }
+                            ?.let { it[(d * it.size).toInt().coerceIn(0, it.size - 1)].label }
+                        val page = total?.takeIf { it > 0 }
+                            ?.let { (d * it).toInt().coerceIn(0, it - 1) + 1 }
+                        listOfNotNull(
+                            chapter?.takeIf { it.isNotBlank() },
+                            page?.let { p -> "p.$p${total.let { "/$it" }}" })
                     } else {
                         listOfNotNull(state.pageLabel.takeIf { it.isNotBlank() })
                     }
@@ -937,13 +1131,21 @@ fun EpubReaderScreen(
             )
         }
         if (state.exiting) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.4f)),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
         }
         state.syncError?.let {
-            Snackbar(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                action = { TextButton(onClick = vm::clearSyncError) { Text("OK") } },
-            ) { Text(it) }
+            MessageSnackbar(
+                message = it,
+                onDismiss = vm::clearSyncError,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp),
+            )
         }
     }
 
@@ -983,11 +1185,19 @@ fun EpubReaderScreen(
             )
         }
         "chapters" -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            Text("Chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(24.dp, 8.dp))
+            Text(
+                "Chapters",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(24.dp, 8.dp)
+            )
             if (state.toc.isEmpty()) {
                 EmptyState("This book has no table of contents.", Modifier.height(200.dp))
             } else {
-                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp)
+                ) {
                     items(state.toc) { entry ->
                         Text(
                             entry.label.ifBlank { entry.href },
@@ -998,44 +1208,103 @@ fun EpubReaderScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { vm.goTo(entry.href); sheet = null }
-                                .padding(start = (24 + entry.depth * 16).dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+                                .padding(
+                                    start = (24 + entry.depth * 16).dp,
+                                    end = 24.dp,
+                                    top = 12.dp,
+                                    bottom = 12.dp
+                                ),
                         )
                     }
                 }
             }
         }
+
         "bookmarks" -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Bookmarks", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Button(onClick = { vm.addBookmark() }, enabled = state.cfi != null && state.bookmarks.none { it.cfi == state.cfi }) { Text("Add here") }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Bookmarks",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { vm.addBookmark() },
+                    enabled = state.cfi != null && state.bookmarks.none { it.cfi == state.cfi }) {
+                    Text(
+                        "Add here"
+                    )
+                }
             }
             if (state.bookmarks.isEmpty()) {
                 EmptyState("No bookmarks in this book yet.", Modifier.height(200.dp))
             } else {
-                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp)
+                ) {
                     items(state.bookmarks, key = { it.id }) { b ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { b.cfi?.let { vm.goTo(it) }; sheet = null }.padding(start = 24.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { b.cfi?.let { vm.goTo(it) }; sheet = null }
+                                .padding(start = 24.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(b.title ?: "Bookmark", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { vm.deleteBookmark(b) }) { Icon(Icons.Rounded.Delete, "Delete") }
+                            Text(
+                                b.title ?: "Bookmark",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(onClick = { vm.deleteBookmark(b) }) {
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    "Delete"
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
         "display" -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
-                Text("Display", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+            Column(
+                Modifier
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp)
+            ) {
+                Text(
+                    "Display",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
                 Text("Theme", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     readerThemeOptions.forEach { option ->
                         val selected = state.theme == option.key
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.minimumInteractiveComponentSize().selectable(selected = selected, role = Role.RadioButton) { vm.setTheme(option.key) }.padding(4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton
+                                ) { vm.setTheme(option.key) }
+                                .padding(4.dp),
                         ) {
                             Box(
                                 Modifier
@@ -1049,7 +1318,12 @@ fun EpubReaderScreen(
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (selected) Icon(Icons.Rounded.Check, null, tint = option.onBackground, modifier = Modifier.size(20.dp))
+                                if (selected) Icon(
+                                    Icons.Rounded.Check,
+                                    null,
+                                    tint = option.onBackground,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(option.label, style = MaterialTheme.typography.labelSmall)
@@ -1058,10 +1332,20 @@ fun EpubReaderScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Text size", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.adjustFont(-10) }, enabled = state.fontPct > 70) { Text("A−") }
+                    Text(
+                        "Text size",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { vm.adjustFont(-10) },
+                        enabled = state.fontPct > 70
+                    ) { Text("A−") }
                     Text("${state.fontPct}%", style = MaterialTheme.typography.labelLarge)
-                    TextButton(onClick = { vm.adjustFont(10) }, enabled = state.fontPct < 200) { Text("A+") }
+                    TextButton(
+                        onClick = { vm.adjustFont(10) },
+                        enabled = state.fontPct < 200
+                    ) { Text("A+") }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Font", style = MaterialTheme.typography.bodyLarge)
@@ -1078,10 +1362,23 @@ fun EpubReaderScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Line spacing", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.adjustLine(-20) }, enabled = state.linePct > 100) { Text("−") }
-                    Text(if (state.linePct == 100) "Book's own" else "${state.linePct}%", style = MaterialTheme.typography.labelLarge)
-                    TextButton(onClick = { vm.adjustLine(20) }, enabled = state.linePct < 220) { Text("+") }
+                    Text(
+                        "Line spacing",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { vm.adjustLine(-20) },
+                        enabled = state.linePct > 100
+                    ) { Text("−") }
+                    Text(
+                        if (state.linePct == 100) "Book's own" else "${state.linePct}%",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    TextButton(
+                        onClick = { vm.adjustLine(20) },
+                        enabled = state.linePct < 220
+                    ) { Text("+") }
                 }
             }
         }

@@ -443,6 +443,8 @@
         return sound ? doc : load.call(b, path);
       });
     };
+    // Percentages and the slider read chapters through their own copy of load.
+    b.locations.request = b.load;
   }
 
   function fail(e) { report('onError', String((e && e.message) || e)); }

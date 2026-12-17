@@ -80,14 +80,16 @@ interface GrimmoryApi {
      * Books a page at a time, 100 at most, on 3.6.0 and later. [sort] is
      * comma-separated keys, `-` in front for descending. Build [facet] with
      * [facets]: values of one key are alternatives, different keys must all
-     * match.
+     * match. [query] searches titles, subtitles, series, authors, genres,
+     * tags and ISBNs.
      */
     @GET("books/page")
     suspend fun booksPage(
         @Query("facet") facet: List<String>? = null,
         @Query("sort") sort: String? = null,
+        @Query("query") query: String? = null,
         @Query("page") page: Int = 0,
-        @Query("size") size: Int = 100,
+        @Query("size") size: Int = BROWSE_PAGE_SIZE,
     ): BrowsePage<ServerBook>
 
     @GET("app/books")

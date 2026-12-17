@@ -8,7 +8,6 @@ import com.schmitzkr.grimreader.core.api.highlightNoteBody
 import com.schmitzkr.grimreader.core.api.parseEpubProgress
 import com.schmitzkr.grimreader.core.model.EpubProgress
 import com.schmitzkr.grimreader.core.api.bookmarkBody
-import com.schmitzkr.grimreader.core.api.inProgressOrder
 import com.schmitzkr.grimreader.core.api.pageProgressBody
 import com.schmitzkr.grimreader.core.api.parseAudiobookProgress
 import com.schmitzkr.grimreader.core.api.parsePageProgress
@@ -109,40 +108,26 @@ class BooksRepository @Inject constructor(
         onFirstPage = onFirstPage,
     )
 
-    /** How many books a library holds, each counted once whatever its formats. */
-    suspend fun libraryBookCount(libraryId: Long): Int = api.books(libraryId = libraryId, size = 1).totalElements.toInt()
+    /** How many books a library holds, each counted once whatever its formats; null when the count failed. */
+    suspend fun libraryBookCount(libraryId: Long): Int? =
+        client().libraryBookCounts(listOf(libraryId))[libraryId]?.toInt()
 
     suspend fun filterOptions(libraryId: Long): FilterOptions = api.filterOptions(libraryId)
 
     suspend fun book(id: Long): Book = api.book(id)
 
-    suspend fun search(query: String): List<Book> = api.search(query).content
+    suspend fun search(query: String): List<Book> = client().searchBooks(query)
 
-    /**
-     * The `continue-*` endpoints return nothing for admin accounts (their
-     * null "all libraries" set goes straight into a JPQL IN clause), so the
-     * rows are built from the filtered list, the way the web dashboard
-     * builds its own.
-     */
-    suspend fun continueListening(limit: Int = 20): List<Book> =
-        inProgressOrder(inProgress(listOf("AUDIOBOOK")), limit)
+    suspend fun continueListening(limit: Int = 20): List<Book> = client().inProgressBooks(listOf("AUDIOBOOK"), limit)
 
-    suspend fun continueReading(limit: Int = 20): List<Book> =
-        inProgressOrder(inProgress(READABLE_FILE_TYPES), limit)
+    suspend fun continueReading(limit: Int = 20): List<Book> = client().inProgressBooks(READABLE_FILE_TYPES, limit)
 
-    private suspend fun inProgress(fileTypes: List<String>): List<Book> = client().allBooks(
-        status = "READING,RE_READING",
-        fileType = fileTypes.joinToString(","),
-        sort = "title",
-        dir = "asc",
-    )
-
-    suspend fun recentlyAdded(limit: Int = 20): List<Book> = api.recentlyAdded(limit)
+    suspend fun recentlyAdded(limit: Int = 20): List<Book> = client().recentlyAddedBooks(limit)
 
     /** Books marked read; the order is applied client-side from lastReadTime. */
     suspend fun finishedBooks(): List<Book> = client().allBooks(status = "READ", sort = "title", dir = "asc")
 
-    suspend fun randomBooks(size: Int = 20, libraryId: Long? = null): List<Book> = api.randomBooks(size, libraryId)
+    suspend fun randomBooks(size: Int = 20): List<Book> = client().randomBooks(size)
 
     suspend fun dashboardConfig(): DashboardConfig? = try {
         api.currentUser().userSettings?.dashboardConfig
@@ -167,8 +152,7 @@ class BooksRepository @Inject constructor(
     suspend fun magicShelves(): List<MagicShelf> = api.magicShelves()
     suspend fun magicShelfBooks(id: Long): List<Book> = client().allMagicShelfBooks(id)
 
-    /** The newest books of a magic shelf, 50 at most: enough for a row on Home. */
-    suspend fun magicShelfSample(id: Long, size: Int): List<Book> = api.magicShelfBooks(id, size = size).content
+    suspend fun magicShelfSample(id: Long, size: Int): List<Book> = client().magicShelfSample(id, size)
 
     fun authorPhotoUrl(authorId: Long): String = client().authorPhotoUrl(authorId)
 

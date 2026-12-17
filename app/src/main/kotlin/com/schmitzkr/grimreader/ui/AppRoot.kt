@@ -202,6 +202,7 @@ private fun MainShell(vm: RootViewModel) {
                     onBack = { nav.popBackStack() },
                     onOpenBook = { nav.navigate(Routes.book(it)) },
                     vm = hiltViewModel(key = "series-$name"),
+                    showSubtitles = true,
                     start = { it.seriesBooks(name) },
                 )
             }

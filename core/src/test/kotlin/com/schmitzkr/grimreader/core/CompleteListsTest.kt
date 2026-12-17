@@ -16,7 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Lists longer than the 50 items the server sends at once arrive whole, each item once. */
+/** Lists longer than the 50 items `/app` sends at once arrive whole, each item once. */
 class CompleteListsTest {
     private val store = object : SessionStore {
         override fun current(): Session? = Session("token", "refresh", null)
@@ -40,6 +40,9 @@ class CompleteListsTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl!!
+                if (url.encodedPath.endsWith("/healthcheck")) {
+                    return MockResponse().setHeader("Content-Type", "application/json").setBody("""{"data":{"version":"v3.5.0"}}""")
+                }
                 requests += url
                 val all = ids(url)
                 val page = url.queryParameter("page")?.toInt() ?: 0

@@ -227,14 +227,18 @@ class GrimmoryClient(
 
     /**
      * Whether to use the supported `/books` API rather than `/app`, which
-     * Grimmory 4.0 removes and servers before 3.6.0 still need. A failed
+     * Grimmory 4.0 removes and servers before 3.6.0 still need. A refused
      * check means `/app` for this one call, and is asked again next time.
+     * Not reaching the server at all is thrown: the caller's own request
+     * would only wait out a second timeout to say the same.
      */
     internal suspend fun usesBrowseApi(): Boolean {
         browseApi?.let { return it }
         val version = try {
             api.healthcheck().data?.version
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
             throw e
         } catch (_: Exception) {
             null
@@ -250,7 +254,11 @@ class GrimmoryClient(
      */
     suspend fun libraryBookCounts(libraryIds: Collection<Long>): Map<Long, Long> {
         if (libraryIds.isEmpty()) return emptyMap()
-        val browse = usesBrowseApi()
+        val browse = try {
+            usesBrowseApi()
+        } catch (_: IOException) {
+            return emptyMap()
+        }
         return coroutineScope {
             libraryIds.map { id ->
                 async {
@@ -267,13 +275,56 @@ class GrimmoryClient(
         }
     }
 
-    // ── Whole lists ───────────────────────────────────────────────────────
+    // ── Book lists ────────────────────────────────────────────────────────
+
+    /** One page of `/books/page`, in this app's terms. */
+    private suspend fun browse(
+        selections: List<Pair<String, Any>> = emptyList(),
+        sort: String,
+        query: String? = null,
+        page: Int = 0,
+        size: Int = BROWSE_PAGE_SIZE,
+    ): PageResponse<Book> =
+        api.booksPage(facets(*selections.toTypedArray()), sort, query, page, size.coerceIn(1, BROWSE_PAGE_SIZE)).toPageResponse()
+
+    /**
+     * Books being read in one of [fileTypes], the last read first. From
+     * `/app` this reads every one and sorts here: its own `continue-*`
+     * routes return nothing for an admin, and its order by last read is
+     * not steady.
+     */
+    suspend fun inProgressBooks(fileTypes: List<String>, limit: Int): List<Book> {
+        val statuses = listOf("READING", "RE_READING")
+        val books = if (usesBrowseApi()) {
+            browse(statuses.map { "read_status" to it } + fileTypes.map { "file_type" to it }, "-lastReadTime", size = limit).content
+        } else {
+            allBooks(status = statuses.joinToString(","), fileType = fileTypes.joinToString(","), sort = "title", dir = "asc")
+        }
+        return inProgressOrder(books, limit)
+    }
+
+    /** The newest books; `/app` leaves out any added more than 30 days ago. */
+    suspend fun recentlyAddedBooks(limit: Int): List<Book> =
+        if (usesBrowseApi()) browse(sort = "-addedOn", size = limit).content else api.recentlyAdded(limit)
+
+    suspend fun randomBooks(size: Int): List<Book> =
+        if (usesBrowseApi()) browse(sort = "random", size = size).content else api.randomBooks(size)
+
+    /** The newest matches: up to 100, or 50 from `/app`. */
+    suspend fun searchBooks(query: String): List<Book> =
+        if (usesBrowseApi()) browse(sort = "-addedOn", query = query).content else api.search(query).content
+
+    /** A few books of a magic shelf, up to 100, or 50 from `/app`: enough for a row on Home. */
+    suspend fun magicShelfSample(id: Long, size: Int): List<Book> =
+        if (usesBrowseApi()) browse(listOf("shelf" to "magic:$id"), "-addedOn", size = size).content
+        else api.magicShelfBooks(id, size = size).content
 
     /**
      * Every book matching the filters, however many pages that takes; see
      * [completeList]. [onFirstPage] gets the start of a long list early.
      *
-     * A [status] that takes in `UNSET` is applied here, not by the server:
+     * [fileType] and [status] are comma-separated alternatives. A [status]
+     * that takes in `UNSET` is applied here, not by the server:
      * its filter leaves out a book whose status was cleared, though it sends
      * that book without a status like any other nobody opened.
      */
@@ -291,19 +342,29 @@ class GrimmoryClient(
         val serverStatus = status.takeIf { wanted == null }
         fun matching(books: List<Book>) =
             if (wanted == null) books else books.filter { (it.readStatus ?: UNSET_STATUS) in wanted }
+        val showStart = { first: List<Book> ->
+            // With none in it, the start would read as an empty list.
+            matching(first).takeIf { it.isNotEmpty() }?.let(onFirstPage) ?: Unit
+        }
+        if (usesBrowseApi()) {
+            val selections = listOfNotNull(libraryId?.let { "library" to it }, shelfId?.let { "shelf" to it }) +
+                authors.orEmpty().map { "author" to it } +
+                fileType?.split(",").orEmpty().map { "file_type" to it } +
+                serverStatus?.split(",").orEmpty().map { "read_status" to it }
+            return matching(completeSteadyList(Book::id, { page -> browse(selections, browseSort(sort, dir), page = page) }, showStart))
+        }
         fun inOrder(sort: String?, dir: String?): suspend (Int) -> PageResponse<Book> = { page ->
             api.books(libraryId, page, APP_PAGE_SIZE, sort, dir, authors, fileType, serverStatus, shelfId)
         }
         val asked = inOrder(sort, dir)
         val walks = if (sort == "title") listOf(asked, inOrder("addedon", "desc")) else listOf(inOrder("title", "asc"), asked)
-        val all = completeList(Book::id, bookOrder(sort, dir), asked, walks) { first ->
-            // With none in it, the start would read as an empty list.
-            matching(first).takeIf { it.isNotEmpty() }?.let(onFirstPage)
-        }
-        return matching(all)
+        return matching(completeList(Book::id, bookOrder(sort, dir), asked, walks, showStart))
     }
 
     suspend fun allSeriesBooks(name: String): List<Book> {
+        if (usesBrowseApi()) {
+            return completeSteadyList(Book::id, { page -> browse(listOf("series" to name), "seriesNumber,title", page = page) })
+        }
         fun inOrder(sort: String?): suspend (Int) -> PageResponse<Book> = { page ->
             api.seriesBooks(name, page, sort = sort, dir = sort?.let { "asc" })
         }
@@ -313,6 +374,9 @@ class GrimmoryClient(
     }
 
     suspend fun allMagicShelfBooks(id: Long): List<Book> {
+        if (usesBrowseApi()) {
+            return completeSteadyList(Book::id, { page -> browse(listOf("shelf" to "magic:$id"), "-addedOn", page = page) })
+        }
         val asked: suspend (Int) -> PageResponse<Book> = { page -> api.magicShelfBooks(id, page) }
         // The shelf's own route cannot be sorted.
         val byTitle: suspend (Int) -> PageResponse<Book> = { page ->

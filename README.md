@@ -17,11 +17,14 @@ digital library server. Kotlin and Jetpack Compose.
 
 - Connect to any Grimmory server, sign in with username and password or
   through your identity provider's SSO
+- Tested with Grimmory 3.5.0 and 3.6.0, and best on 3.6.0 or later: older
+  servers can show the wrong number of finished audiobooks in your stats
 - Home with the server's own rows, plus Up next in series and Recently
   finished (each switchable off in Settings)
-- Browse by series, author or shelf, and search across the whole library
+- Browse by series (the last one you read first), author or shelf, and
+  search across the whole library
 - Libraries with status and format filter pills and sorting
-- Book detail with progress and mark finished
+- Book detail with progress, mark finished and a row of similar books
 - Audiobook playback: single-file and folder-based books, resume from the
   server's saved position, 30-second skips that cross track boundaries,
   chapters, speed (remembered per book), sleep timer with fade-out and an
@@ -35,7 +38,8 @@ digital library server. Kotlin and Jetpack Compose.
   server, five reading themes (light, sepia, dark, black and forest), text size, font choice and line spacing, swipe
   or tap the edges to turn a page, tap the middle to hide every control
   for distraction-free reading, progress saved as the same CFI and
-  percentage the web reader uses so both open at the same place
+  percentage the web reader uses so both open at the same place, and a
+  place synced to the server from a Kobo opens close to where you stopped
 - Comic (CBX) and PDF readers: pinch to zoom, double-tap, tap the edges to
   turn a page and the middle to hide the controls, page slider,
   right-to-left reading for manga, webtoon mode that stacks a comic's
@@ -56,12 +60,13 @@ digital library server. Kotlin and Jetpack Compose.
 - Reading and listening sessions recorded for the server's stats pages,
   queued on the device when offline
 - Your stats in Settings: this week's listening and reading, streaks with a
-  past-year grid, last seven days of listening, audiobooks in progress
+  past-year grid, last seven days of listening, audiobooks in progress and
+  finished
 - Shake to reset a running sleep timer; libraries remember their sort and
   filter pills
 - Floating mini player and navigation bar, the same floating chrome inside
-  the readers, neutral theme with a choice of accent, pure-black option for
-  OLED screens
+  the readers, neutral theme with a choice of accent or your phone's own
+  colours (Android 12 and later), pure-black option for OLED screens
 - Tablets and landscape: libraries as two panes, wider Home tiles, Settings
   and stats at a readable width, two-column EPUB pages once the screen is
   wide enough
@@ -93,7 +98,7 @@ digital library server. Kotlin and Jetpack Compose.
 </tr>
 <tr>
 <td><img src="docs/screenshots/login.png" width="300" alt="Sign-in screen"><br>Sign in</td>
-<td></td>
+<td><img src="docs/screenshots/stats.png" width="300" alt="Stats screen"><br>Stats</td>
 </tr>
 </table>
 
@@ -112,6 +117,9 @@ Needs JDK 21 and an Android SDK with platform 37.1.
 ./gradlew :app:assembleDebug                  # debug APK
 ./gradlew :app:assembleRelease                # release (debug-signed without the keystore env vars)
 ```
+
+To try a build without a server of your own, see the
+[test environment guide](docs/test-environment.md).
 
 `core` is a plain Kotlin module (models, the Grimmory client, timeline
 maths) with no Android in it; `app` is the Compose app.

@@ -120,6 +120,13 @@ class CompleteListsTest {
     }
 
     @Test
+    fun `an author's name never goes out alone`() = runBlocking {
+        serve { listOf(1) }
+        client.allBooks(authors = listOf("Doe, Jane"))
+        assertEquals(listOf("Doe, Jane", ""), requests.single().queryParameterValues("authors"))
+    }
+
+    @Test
     fun `only a long list shows its start early`() = runBlocking {
         val previews = mutableListOf<Int>()
         serve { ids }

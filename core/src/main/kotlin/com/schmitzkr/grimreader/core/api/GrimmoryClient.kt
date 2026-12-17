@@ -353,8 +353,10 @@ class GrimmoryClient(
                 serverStatus?.split(",").orEmpty().map { "read_status" to it }
             return matching(completeSteadyList(Book::id, { page -> browse(selections, browseSort(sort, dir), page = page) }, showStart))
         }
+        // The empty name keeps the server from splitting a lone "Doe, Jane" at its comma, as in [facets].
+        val names = authors?.plus("")
         fun inOrder(sort: String?, dir: String?): suspend (Int) -> PageResponse<Book> = { page ->
-            api.books(libraryId, page, APP_PAGE_SIZE, sort, dir, authors, fileType, serverStatus, shelfId)
+            api.books(libraryId, page, APP_PAGE_SIZE, sort, dir, names, fileType, serverStatus, shelfId)
         }
         val asked = inOrder(sort, dir)
         val walks = if (sort == "title") listOf(asked, inOrder("addedon", "desc")) else listOf(inOrder("title", "asc"), asked)

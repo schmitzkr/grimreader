@@ -201,7 +201,8 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.IO) {
             if (!isTrusted(session, browser)) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
-            runCatching { ImmutableList.copyOf(children(parentId)) }
+            // A browser may ask in pages, and refuses more than it asked for.
+            runCatching { ImmutableList.copyOf(pageOf(children(parentId), page, pageSize)) }
                 .map { LibraryResult.ofItemList(it, params) }
                 .getOrElse { LibraryResult.ofError(SessionError.ERROR_UNKNOWN) }
         }

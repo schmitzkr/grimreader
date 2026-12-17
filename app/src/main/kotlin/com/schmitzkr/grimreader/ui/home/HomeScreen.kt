@@ -279,7 +279,7 @@ class HomeViewModel @Inject constructor(
                 ScrollerKind.LATEST_ADDED -> books.recentlyAdded(max)
                 ScrollerKind.RANDOM -> discoverPick(books.randomBooks(max * 2), max)
                 ScrollerKind.MAGIC_SHELF -> sortBooks(
-                    books.magicShelfBooks(s.magicShelfId!!, size = max * 5), s.sortField, s.sortDirection,
+                    books.magicShelfSample(s.magicShelfId!!, size = max * 5), s.sortField, s.sortDirection,
                 ).take(max)
                 // Never in a server layout; built by appRows instead.
                 ScrollerKind.UP_NEXT, ScrollerKind.RECENTLY_FINISHED -> emptyList()

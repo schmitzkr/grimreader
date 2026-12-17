@@ -94,13 +94,14 @@ interface GrimmoryApi {
     suspend fun books(
         @Query("libraryId") libraryId: Long? = null,
         @Query("page") page: Int = 0,
-        @Query("size") size: Int = 100,
+        @Query("size") size: Int = APP_PAGE_SIZE,
         @Query("sort") sort: String? = null,
         @Query("dir") dir: String? = null,
         @Query("authors") authors: List<String>? = null,
         @Query("fileType") fileType: String? = null,
         @Query("status") status: String? = null,
         @Query("shelfId") shelfId: Long? = null,
+        @Query("magicShelfId") magicShelfId: Long? = null,
     ): PageResponse<Book>
 
     @GET("app/books/search")
@@ -158,20 +159,24 @@ interface GrimmoryApi {
     @GET("app/series")
     suspend fun series(
         @Query("page") page: Int = 0,
-        @Query("size") size: Int = 100,
+        @Query("size") size: Int = APP_PAGE_SIZE,
+        @Query("sort") sort: String? = null,
+        @Query("dir") dir: String? = null,
     ): PageResponse<Series>
 
     @GET("app/series/{name}/books")
     suspend fun seriesBooks(
         @Path("name") name: String,
         @Query("page") page: Int = 0,
-        @Query("size") size: Int = 100,
+        @Query("size") size: Int = APP_PAGE_SIZE,
+        @Query("sort") sort: String? = null,
+        @Query("dir") dir: String? = null,
     ): PageResponse<Book>
 
     @GET("app/authors")
     suspend fun authors(
         @Query("page") page: Int = 0,
-        @Query("size") size: Int = 100,
+        @Query("size") size: Int = APP_PAGE_SIZE,
     ): PageResponse<Author>
 
     @GET("app/authors/{id}")
@@ -187,7 +192,7 @@ interface GrimmoryApi {
     suspend fun magicShelfBooks(
         @Path("id") id: Long,
         @Query("page") page: Int = 0,
-        @Query("size") size: Int = 100,
+        @Query("size") size: Int = APP_PAGE_SIZE,
     ): PageResponse<Book>
 
     // ── Bookmarks ─────────────────────────────────────────────────────────

@@ -1,7 +1,11 @@
 package com.schmitzkr.grimreader.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -163,6 +168,12 @@ private fun MainShell(vm: RootViewModel) {
             navController = nav,
             startDestination = Routes.HOME,
             modifier = Modifier.fillMaxSize(),
+            enterTransition = { enterPage(tabs, SlideDirection.Start) },
+            exitTransition = { exitPage(tabs, SlideDirection.Start) },
+            popEnterTransition = { enterPage(tabs, SlideDirection.End) },
+            popExitTransition = { exitPage(tabs, SlideDirection.End) },
+            predictivePopEnterTransition = { _ -> enterPage(tabs, SlideDirection.End) },
+            predictivePopExitTransition = { _ -> exitPage(tabs, SlideDirection.End) },
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -388,9 +399,41 @@ private fun MainShell(vm: RootViewModel) {
 }
 
 private fun NavHostController.navigateToTab(route: String) {
+    if (currentDestination?.route == route) return
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
 }
+
+private const val PageEnterMillis = 250
+private const val PageExitMillis = 200
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageDirection(
+    tabs: List<NavItem>,
+    fallback: SlideDirection,
+): SlideDirection {
+    val from = tabs.indexOfFirst { it.route == initialState.destination.route }
+    val to = tabs.indexOfFirst { it.route == targetState.destination.route }
+    // Tab order gives peer destinations a direction in both LTR and RTL layouts.
+    return when {
+        from < 0 || to < 0 || from == to -> fallback
+        to > from -> SlideDirection.Start
+        else -> SlideDirection.End
+    }
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.enterPage(
+    tabs: List<NavItem>,
+    direction: SlideDirection,
+): EnterTransition =
+    slideIntoContainer(pageDirection(tabs, direction), tween(PageEnterMillis)) +
+        fadeIn(tween(PageEnterMillis))
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.exitPage(
+    tabs: List<NavItem>,
+    direction: SlideDirection,
+): ExitTransition =
+    slideOutOfContainer(pageDirection(tabs, direction), tween(PageExitMillis)) +
+        fadeOut(tween(PageExitMillis))

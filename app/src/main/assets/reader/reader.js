@@ -166,9 +166,19 @@
    * positions and must not reach the footer, slider or progress saver. */
   var quiet = false;
 
+  /*
+   * The position to return to after a size change: the one last asked for, or
+   * else the first page shown since the reader last moved. epub.js returns to
+   * the start of the page on screen instead, but at another size that page can
+   * start earlier than the position it was opened at, so every resize could
+   * lose a page.
+   */
+  var anchor = null;
+
   function relocated(loc) {
     lastLoc = loc;
     if (quiet) return;
+    if (!anchor) anchor = loc.start.cfi;
     report('onRelocated', loc.start.cfi, percentageFor(loc), chapterFor(loc), !!loc.atEnd, pageLabelFor(loc));
   }
 
@@ -201,6 +211,7 @@
 
   function goNext() {
     report('onUserMoved');
+    anchor = null;
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
@@ -255,6 +266,7 @@
    */
   function goPrev() {
     report('onUserMoved');
+    anchor = null;
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
@@ -306,7 +318,7 @@
     var doc = contents.document;
     var startX = null, startY = null, startT = 0;
     doc.addEventListener('click', function (e) {
-      if (e.target && e.target.closest && e.target.closest('a[href]')) report('onUserMoved');
+      if (e.target && e.target.closest && e.target.closest('a[href]')) { report('onUserMoved'); anchor = null; }
     }, true);
     doc.addEventListener('touchstart', function (e) {
       var t = e.changedTouches[0];
@@ -399,6 +411,7 @@
        * same call), leaving a permanently blank #viewer and no diagnostic. */
       try {
         currentWidth = width || 0;
+        anchor = cfi || null;
         book = ePub(url);
         rendition = book.renderTo('viewer', {
           width: width || '100%', height: height || '100%', flow: 'paginated',
@@ -435,7 +448,7 @@
           report('onLocationsReady', book.locations.total + 1);
           if (lastLoc) relocated(lastLoc);
         }).catch(fail);
-        var first = cfi ? rendition.display(cfi).catch(function () { return rendition.display(); }) : rendition.display();
+        var first = cfi ? rendition.display(cfi).catch(function () { anchor = null; return rendition.display(); }) : rendition.display();
         first.then(function () {
           logViewerState('after-display');
         }).catch(fail);
@@ -462,6 +475,7 @@
         currentWidth = width;
         rendition.resize(width, height);
         rendition.spread(spreadFor(width));
+        if (anchor) rendition.display(anchor).catch(fail);
         logViewerState('after-explicit-resize');
       };
       if (rendition.manager) { run(); return; }
@@ -475,9 +489,14 @@
     },
     next: function () { goNext(); },
     prev: function () { goPrev(); },
-    display: function (target) { if (rendition) rendition.display(target).catch(fail); },
+    display: function (target) {
+      if (!rendition) return;
+      anchor = String(target).indexOf('epubcfi(') === 0 ? target : null;
+      rendition.display(target).catch(fail);
+    },
     goToPercentage: function (p) {
       if (!book || !rendition) return;
+      anchor = null;
       var f = Math.max(0, Math.min(1, p / 100));
       if (locationsReady) {
         var cfi = book.locations.cfiFromPercentage(f);

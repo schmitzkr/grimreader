@@ -34,8 +34,10 @@ digital library server. Kotlin and Jetpack Compose.
   auto-rewind after a pause, notification and lock-screen controls,
   Android Auto browsing
 - Every file type the server stores has a path: FB2 is converted on the
-  device and opens in the EPUB reader; MOBI, AZW3 and supplementary files
-  can be handed to another app; a book's files are listed on its page
+  device and opens in the EPUB reader, and so are AZW3 and MOBI files that
+  hold the newer Kindle format; copy-protected books, older MOBI and
+  supplementary files can be handed to another app; a book's files are
+  listed on its page
 - EPUB reader: chapters, bookmarks, highlights with notes saved to the
   server, five reading themes (light, sepia, dark, black and forest), text size, font choice and line spacing, swipe
   or tap the edges to turn a page, tap the middle to hide every control
@@ -51,7 +53,7 @@ digital library server. Kotlin and Jetpack Compose.
   previous or next comic in the series offered on the first and last page, night
   mode for PDFs, progress saved to
   the server so the web reader opens on the same page
-- Download any book for offline use: audiobooks play, EPUB, FB2 and PDF
+- Download any book for offline use: audiobooks play, ebooks and PDF
   open in their readers and comics keep every page, all from the device
   with no network; a Downloaded pill filters each library, and Settings →
   Downloads lists what is on the device with sizes and removal; downloads

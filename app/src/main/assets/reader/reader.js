@@ -284,14 +284,25 @@
   /* The place still to be corrected once the book's length is known; dropped when the reader moves. */
   var roughPlace = null;
 
+  /* The section at this index, or the nearest one meant for reading: epub.js can't turn the page from the others. */
+  function readableSection(index) {
+    var items = book.spine.spineItems;
+    index = Math.max(0, Math.min(items.length - 1, index));
+    for (var d = 0; d < items.length; d++) {
+      if (items[index + d] && items[index + d].linear) return items[index + d];
+      if (items[index - d] && items[index - d].linear) return items[index - d];
+    }
+    return items[index];
+  }
+
   function showPlace(place) {
     return book.ready.then(function () {
       var items = book.spine.spineItems, section = sectionFor(place.href), fraction = (place.chapterPct || 0) / 100;
       var rough = !section || place.chapterPct == null;
       if (!section) {
         var at = Math.max(0, Math.min(1, place.pct / 100)) * items.length;
-        section = items[Math.min(items.length - 1, Math.floor(at))];
-        fraction = at - section.index;
+        section = readableSection(Math.floor(at));
+        fraction = Math.max(0, Math.min(1, at - section.index));
       }
       return cfiWithin(section, fraction).then(function (target) {
         anchor = target.indexOf('epubcfi(') === 0 ? target : null;
@@ -547,6 +558,8 @@
       } else if (quick && Math.abs(dx) < 12 && Math.abs(dy) < 12) {
         var hit = highlightAt(contents, t.clientX, t.clientY);
         if (hit) { report('onHighlightTap', hit.id); startX = null; return; }
+        // The click that follows opens the link; near an edge the tap would turn a page as well.
+        if (e.target && e.target.closest && e.target.closest('a[href]')) { startX = null; return; }
         // currentWidth is the CSS width Kotlin actually measured and sized the
         // rendition to (see open()/resize()) -- contents.window.innerWidth and
         // doc.documentElement.clientWidth are the same kind of page-self-reported
@@ -764,8 +777,7 @@
         var cfi = book.locations.cfiFromPercentage(f);
         if (cfi) { rendition.display(cfi).catch(fail); return; }
       }
-      var idx = Math.min(spineCount - 1, Math.floor(f * spineCount));
-      var item = book.spine.get(idx);
+      var item = readableSection(Math.floor(f * spineCount));
       if (item) rendition.display(item.href).catch(fail);
     },
     setTheme: function (name) {

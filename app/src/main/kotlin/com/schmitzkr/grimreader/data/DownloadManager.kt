@@ -40,7 +40,7 @@ data class DownloadRecord(
     val files: List<String>,
     val bytes: Long,
     val downloadedAt: Long,
-    /** AUDIOBOOK, EPUB, FB2, PDF or CBX. */
+    /** AUDIOBOOK, EPUB, FB2, AZW3, MOBI, PDF or CBX. */
     val kind: String = "AUDIOBOOK",
     /** The server's file id for an ebook, when it was not the primary file. */
     val fileId: Long? = null,
@@ -140,7 +140,7 @@ class DownloadManager @Inject constructor(
     /** A `file://` URI for the saved cover on disk, or null when not downloaded. */
     fun localCoverUri(bookId: Long): String? = localCover(bookId)?.let { Uri.fromFile(it).toString() }
 
-    /** The downloaded ebook file (EPUB, FB2 or PDF), or null for other kinds. */
+    /** The downloaded ebook file (EPUB, FB2, AZW3, MOBI or PDF), or null for other kinds. */
     fun localBookFile(bookId: Long): File? {
         val record = record(bookId) ?: return null
         if (record.kind == "AUDIOBOOK" || record.kind == "CBX") return null
@@ -328,12 +328,15 @@ class DownloadManager @Inject constructor(
 
     companion object {
         private const val TAG = "Downloads"
-        private val READABLE = listOf("EPUB", "FB2", "PDF", "CBX")
+        /** MOBI last, even as the primary file: it may turn out not to open here. */
+        private val READABLE = listOf("EPUB", "FB2", "PDF", "CBX", "AZW3", "MOBI")
 
         /** What a download of [book] keeps: its audio, or its primary readable file, or the first readable one. */
         fun kindOf(book: Book): String? = when {
             book.isAudiobook -> "AUDIOBOOK"
-            else -> book.primaryFileType?.takeIf { it in READABLE }
+            // As "Read" does: an AZW3 only counts as the primary file without an EPUB or FB2 beside it.
+            book.primaryFileType == "AZW3" -> listOf("EPUB", "FB2").firstOrNull { k -> book.files.any { it.bookType == k } } ?: "AZW3"
+            else -> book.primaryFileType?.takeIf { it in READABLE && it != "MOBI" }
                 ?: READABLE.firstOrNull { k -> book.files.any { it.bookType == k } }
         }
 

@@ -21,6 +21,8 @@ digital library server. Kotlin and Jetpack Compose.
   servers can show the wrong number of finished audiobooks in your stats
 - Home with the server's own rows, plus Up next in series and Recently
   finished (each switchable off in Settings)
+- A button on the covers in Continue Reading and Continue Listening that
+  goes straight to where you stopped
 - Browse by series (the last one you read first), author or shelf, and
   search across the whole library
 - Libraries with status and format filter pills and sorting

@@ -37,6 +37,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +83,34 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Compos
     }
 }
 
+/** A button in the corner of a cover, for something other than opening the book's page. */
+data class CoverAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
+@Composable
+private fun CoverActionButton(action: CoverAction, modifier: Modifier = Modifier) {
+    // The touch area is larger than the circle, so a near miss doesn't open the book's page.
+    Box(
+        modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = 24.dp),
+                role = Role.Button,
+                onClick = action.onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shadowElevation = 3.dp,
+        ) {
+            Icon(action.icon, action.label, Modifier.padding(7.dp).size(20.dp))
+        }
+    }
+}
+
 /** A cover with rounded corners, a progress hairline while started and a tick when finished. */
 @Composable
 fun BookCover(
@@ -93,6 +122,7 @@ fun BookCover(
     fallbackUrl: String? = null,
     offlineCoverUrl: String? = null,
     downloaded: Boolean = false,
+    action: CoverAction? = null,
 ) {
     val shape = RoundedCornerShape(cornerRadius.dp)
     // Try the primary URL, then an audiobook's plain book cover if any, then
@@ -124,6 +154,7 @@ fun BookCover(
         ) {
             Icon(Icons.Rounded.DownloadDone, null, tint = Color.White, modifier = Modifier.size(14.dp))
         }
+        action?.let { CoverActionButton(it, Modifier.align(Alignment.BottomEnd).padding(bottom = 2.dp)) }
         if (!showProgress) return@Box
         val progress = book.normalizedReadProgress
         when {
@@ -161,6 +192,7 @@ fun BookTile(
     offlineCoverUrl: String? = null,
     downloaded: Boolean = false,
     showSubtitle: Boolean = false,
+    action: CoverAction? = null,
 ) {
     val progress = book.normalizedReadProgress
     val state = listOfNotNull(
@@ -172,7 +204,7 @@ fun BookTile(
             .clickable(onClick = onClick, role = Role.Button)
             .semantics(mergeDescendants = true) { if (state.isNotEmpty()) stateDescription = state },
     ) {
-        BookCover(book, coverUrl, Modifier.fillMaxWidth(), fallbackUrl = fallbackUrl, offlineCoverUrl = offlineCoverUrl, downloaded = downloaded)
+        BookCover(book, coverUrl, Modifier.fillMaxWidth(), fallbackUrl = fallbackUrl, offlineCoverUrl = offlineCoverUrl, downloaded = downloaded, action = action)
         Spacer(Modifier.height(6.dp))
         Text(
             book.title,
@@ -213,6 +245,7 @@ fun BookRow(
     offlineCoverUrl: (Book) -> String?,
     downloadedIds: Set<Long>,
     horizontalPadding: Dp = 16.dp,
+    action: (Book) -> CoverAction? = { null },
 ) {
     val wide = rememberWindowWidth() == WindowWidth.EXPANDED
     LazyRow(
@@ -230,6 +263,7 @@ fun BookRow(
                 fallbackUrl = fallbackUrl(book),
                 offlineCoverUrl = offlineCoverUrl(book),
                 downloaded = book.id in downloadedIds,
+                action = action(book),
             )
         }
     }

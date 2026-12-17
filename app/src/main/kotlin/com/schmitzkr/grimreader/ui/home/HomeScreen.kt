@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +36,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +61,9 @@ import com.schmitzkr.grimreader.core.dashboard.sortBooks
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.DashboardConfig
 import com.schmitzkr.grimreader.core.model.DashboardScroller
+import com.schmitzkr.grimreader.core.model.ReadingTarget
+import com.schmitzkr.grimreader.core.model.mayContinueReading
+import com.schmitzkr.grimreader.core.model.readingTarget
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
@@ -65,10 +72,12 @@ import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.data.Settings
 import com.schmitzkr.grimreader.data.UpdateRepository
 import com.schmitzkr.grimreader.data.UpdateState
+import com.schmitzkr.grimreader.playback.PlayerController
 import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
 import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
 import com.schmitzkr.grimreader.ui.components.BookRow
 import com.schmitzkr.grimreader.ui.components.BookTile
+import com.schmitzkr.grimreader.ui.components.CoverAction
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.LoadingState
@@ -121,6 +130,7 @@ class HomeViewModel @Inject constructor(
     val updates: UpdateRepository,
     private val downloads: DownloadManager,
     private val network: NetworkMonitor,
+    private val player: PlayerController,
 ) : ViewModel() {
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -164,6 +174,22 @@ class HomeViewModel @Inject constructor(
     fun offlineCoverUrl(book: Book): String? = downloads.localCoverUri(book.id)
 
     fun retry() = load(explicitRetry = true)
+
+    fun play(book: Book) = player.play(book.id)
+
+    /** The reader for a book from a row; null when there is none, or when the book can't be loaded to find out. */
+    suspend fun readingTarget(book: Book): ReadingTarget? {
+        // Only the other formats depend on which files the book has.
+        if (book.primaryFileType == "EPUB") return ReadingTarget.Ebook(null)
+        val full = downloads.record(book.id)?.book ?: try {
+            books.book(book.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        return full.readingTarget
+    }
 
     private suspend fun refreshLocalBooks(records: Map<Long, DownloadRecord>) {
         val list = records.values
@@ -301,6 +327,8 @@ fun HomeScreen(
     onOpenBook: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMagicShelf: (Long) -> Unit,
+    onOpenPlayer: () -> Unit,
+    onRead: (Long, ReadingTarget) -> Unit,
     vm: HomeViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -310,6 +338,28 @@ fun HomeScreen(
     val downloadedIds by vm.downloadedIds.collectAsStateWithLifecycle()
     var laterVersion by rememberSaveable { mutableStateOf<String?>(null) }
     val wide = rememberWindowWidth() == WindowWidth.EXPANDED
+    // Ends with the screen, so a slow lookup never opens a reader over wherever the user went next.
+    val scope = rememberCoroutineScope()
+    var continuing by remember { mutableStateOf<Job?>(null) }
+    val continueAction: (ScrollerKind, Book) -> CoverAction? = { kind, book ->
+        when {
+            kind == ScrollerKind.LAST_LISTENED ->
+                CoverAction(Icons.Rounded.PlayArrow, "Continue listening to ${book.title}") {
+                    continuing?.cancel()
+                    vm.play(book)
+                    onOpenPlayer()
+                }
+            kind == ScrollerKind.LAST_READ && book.mayContinueReading ->
+                CoverAction(Icons.AutoMirrored.Rounded.MenuBook, "Continue reading ${book.title}") {
+                    continuing?.cancel()
+                    continuing = scope.launch {
+                        // Without a reader to go to, the book's page has the other ways to open it.
+                        vm.readingTarget(book)?.let { onRead(book.id, it) } ?: onOpenBook(book.id)
+                    }
+                }
+            else -> null
+        }
+    }
 
     when (val s = state) {
         HomeUiState.Loading -> LoadingState()
@@ -414,6 +464,7 @@ fun HomeScreen(
                             fallbackUrl = vm::fallbackCoverUrl,
                             offlineCoverUrl = vm::offlineCoverUrl,
                             downloadedIds = downloadedIds,
+                            action = { continueAction(row.kind, it) },
                         )
                     }
                     Spacer(Modifier.height(16.dp))

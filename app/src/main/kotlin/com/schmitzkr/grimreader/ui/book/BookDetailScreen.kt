@@ -59,6 +59,8 @@ import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.BookFile
 import com.schmitzkr.grimreader.core.model.FileReader
 import com.schmitzkr.grimreader.core.model.PageFormat
+import com.schmitzkr.grimreader.core.model.ReadingTarget
+import com.schmitzkr.grimreader.core.model.readingTarget
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.HorizontalDivider
@@ -278,6 +280,7 @@ fun BookDetailScreen(
     onBack: () -> Unit,
     onOpenBook: (Long) -> Unit,
     onOpenPlayer: () -> Unit,
+    onRead: (ReadingTarget) -> Unit,
     onOpenReader: (PageFormat) -> Unit,
     onOpenEpub: (Long?) -> Unit,
     vm: BookDetailViewModel = hiltViewModel(key = "book-$bookId"),
@@ -425,17 +428,9 @@ fun BookDetailScreen(
                             Text(if (isCurrent) "Open player" else if ((progress ?: 0.0) > 0) "Continue" else "Listen")
                         }
                     } else {
-                        val pageFormat = PageFormat.entries.firstOrNull { book.primaryFileType == it.bookType || book.fileIdFor(it) != null }
-                        val hasEpub = book.primaryFileType == "EPUB" || book.files.any { it.bookType == "EPUB" }
-                        val epubFile = book.files.firstOrNull { it.bookType == "EPUB" } ?: book.files.firstOrNull { it.bookType == "FB2" }
-                        if (hasEpub || epubFile != null) {
-                            Button(onClick = { onOpenEpub(epubFile?.id) }, colors = ctaColors, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                                Icon(Icons.AutoMirrored.Rounded.MenuBook, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(if ((progress ?: 0.0) > 0) "Continue reading" else "Read")
-                            }
-                        } else if (pageFormat != null) {
-                            Button(onClick = { onOpenReader(pageFormat) }, colors = ctaColors, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                        val target = book.readingTarget
+                        if (target != null) {
+                            Button(onClick = { onRead(target) }, colors = ctaColors, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                                 Icon(Icons.AutoMirrored.Rounded.MenuBook, null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if ((progress ?: 0.0) > 0) "Continue reading" else "Read")

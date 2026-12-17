@@ -74,7 +74,9 @@ import com.schmitzkr.grimreader.ui.reader.EpubReaderScreen
 import com.schmitzkr.grimreader.ui.reader.PageReaderScreen
 import com.schmitzkr.grimreader.core.model.PageFormat
 import android.net.Uri
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Explore
 import androidx.hilt.navigation.compose.hiltViewModel
 
@@ -125,18 +127,28 @@ fun AppRoot(vm: RootViewModel) {
     }
 }
 
-private val tabs = listOf(
+private val baseTabs = listOf(
     NavItem(Routes.HOME, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
     NavItem(Routes.LIBRARIES, "Libraries", Icons.Outlined.LibraryBooks, Icons.Rounded.LibraryBooks),
     NavItem(Routes.BROWSE, "Browse", Icons.Outlined.Explore, Icons.Rounded.Explore),
     NavItem(Routes.SETTINGS, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
 
+private val downloadsTab = NavItem(Routes.DOWNLOADS, "Downloads", Icons.Outlined.CloudDownload, Icons.Rounded.CloudDownload)
+
 @Composable
 private fun MainShell(vm: RootViewModel) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
+    val showDownloadsTab by vm.showDownloadsTab.collectAsStateWithLifecycle()
+    val tabs = remember(showDownloadsTab) {
+        if (showDownloadsTab) {
+            listOf(baseTabs[0], baseTabs[1], baseTabs[2], downloadsTab, baseTabs[3])
+        } else {
+            baseTabs
+        }
+    }
     val onTab = tabs.any { tab -> destination?.hierarchy?.any { it.route == tab.route } == true }
     val playback by vm.player.state.collectAsStateWithLifecycle()
     val updateAvailable by vm.updateAvailable.collectAsStateWithLifecycle()
@@ -165,7 +177,7 @@ private fun MainShell(vm: RootViewModel) {
                     onOpenAuthor = { nav.navigate(Routes.author(it)) },
                     onOpenShelf = { nav.navigate(Routes.shelf(it)) },
                     onOpenMagicShelf = { nav.navigate(Routes.magicShelf(it)) },
-                    onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
+                    onOpenDownloads = { if (showDownloadsTab) nav.navigateToTab(Routes.DOWNLOADS) else nav.navigate(Routes.DOWNLOADS) },
                 )
             }
             composable(Routes.SEARCH) {
@@ -212,13 +224,21 @@ private fun MainShell(vm: RootViewModel) {
                     onOpenLibrary = { nav.navigate(Routes.library(it)) },
                     onOpenBook = { nav.navigate(Routes.book(it)) },
                     onOpenSearch = { nav.navigate(Routes.SEARCH) },
-                    onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
+                    onOpenDownloads = { if (showDownloadsTab) nav.navigateToTab(Routes.DOWNLOADS) else nav.navigate(Routes.DOWNLOADS) },
                 )
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(onOpenStats = { nav.navigate(Routes.STATS) }, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) })
+                SettingsScreen(
+                    onOpenStats = { nav.navigate(Routes.STATS) },
+                    onOpenDownloads = { if (showDownloadsTab) nav.navigateToTab(Routes.DOWNLOADS) else nav.navigate(Routes.DOWNLOADS) },
+                )
             }
-            composable(Routes.DOWNLOADS) { DownloadsScreen(onBack = { nav.popBackStack() }, onOpenBook = { nav.navigate(Routes.book(it)) }) }
+            composable(Routes.DOWNLOADS) {
+                DownloadsScreen(
+                    onBack = if (showDownloadsTab) null else ({ nav.popBackStack() }),
+                    onOpenBook = { nav.navigate(Routes.book(it)) },
+                )
+            }
             composable(Routes.STATS) { StatsScreen(onBack = { nav.popBackStack() }) }
             composable(
                 Routes.LIBRARY,

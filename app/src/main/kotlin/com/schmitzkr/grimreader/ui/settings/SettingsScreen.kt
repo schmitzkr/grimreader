@@ -124,6 +124,7 @@ class SettingsViewModel @Inject constructor(
     val keepScreenOn = settings.keepScreenOn.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val homeUpNext = settings.homeUpNext.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val homeRecentlyFinished = settings.homeRecentlyFinished.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val showDownloadsTab = settings.showDownloadsTab.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settings.setThemeMode(mode) }
     fun setAccent(accent: Accent) = viewModelScope.launch { settings.setAccent(accent.name.lowercase()) }
@@ -135,6 +136,7 @@ class SettingsViewModel @Inject constructor(
     fun setKeepScreenOn(on: Boolean) = viewModelScope.launch { settings.setKeepScreenOn(on) }
     fun setHomeUpNext(on: Boolean) = viewModelScope.launch { settings.setHomeUpNext(on) }
     fun setHomeRecentlyFinished(on: Boolean) = viewModelScope.launch { settings.setHomeRecentlyFinished(on) }
+    fun setShowDownloadsTab(on: Boolean) = viewModelScope.launch { settings.setShowDownloadsTab(on) }
     fun signOut() = viewModelScope.launch { auth.signOut() }
     fun changeServer() = viewModelScope.launch { auth.changeServer() }
 }
@@ -155,6 +157,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
     val keepScreenOn by vm.keepScreenOn.collectAsStateWithLifecycle()
     val homeUpNext by vm.homeUpNext.collectAsStateWithLifecycle()
     val homeRecentlyFinished by vm.homeRecentlyFinished.collectAsStateWithLifecycle()
+    val showDownloadsTab by vm.showDownloadsTab.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<String?>(null) }
     var whatsNew by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -229,12 +232,23 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
             val downloads by vm.downloadStates.collectAsStateWithLifecycle()
             val done = downloads.values.filter { it.isDone }
             GrimCard(Modifier.fillMaxWidth()) {
-                Item(
-                    "Downloads",
-                    if (done.isEmpty()) "Nothing on this device yet"
-                    else "${done.size} book${if (done.size == 1) "" else "s"} · ${formatBytes(done.sumOf { it.bytes })}",
-                    onOpenDownloads,
-                )
+                Column {
+                    Item(
+                        "Downloads",
+                        if (done.isEmpty()) "Nothing on this device yet"
+                        else "${done.size} book${if (done.size == 1) "" else "s"} · ${formatBytes(done.sumOf { it.bytes })}",
+                        onOpenDownloads,
+                    )
+                    HorizontalDivider()
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        ToggleRow(
+                            "Show Downloads in navigation bar",
+                            "Add a Downloads tab to the bottom bar",
+                            showDownloadsTab,
+                            vm::setShowDownloadsTab,
+                        )
+                    }
+                }
             }
         }
 

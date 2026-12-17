@@ -54,6 +54,7 @@ class Settings internal constructor(private val context: Context, private val ci
     val keepScreenOn: Flow<Boolean> = store.data.map { it[KEEP_SCREEN_ON] ?: true }
     val homeUpNext: Flow<Boolean> = store.data.map { it[HOME_UP_NEXT] ?: true }
     val homeRecentlyFinished: Flow<Boolean> = store.data.map { it[HOME_RECENTLY_FINISHED] ?: true }
+    val showDownloadsTab: Flow<Boolean> = store.data.map { it[SHOW_DOWNLOADS_TAB] ?: false }
 
     suspend fun serverUrlNow(): String? = store.data.first()[SERVER_URL]
 
@@ -71,6 +72,7 @@ class Settings internal constructor(private val context: Context, private val ci
     suspend fun setKeepScreenOn(on: Boolean) = store.edit { it[KEEP_SCREEN_ON] = on }
     suspend fun setHomeUpNext(on: Boolean) = store.edit { it[HOME_UP_NEXT] = on }
     suspend fun setHomeRecentlyFinished(on: Boolean) = store.edit { it[HOME_RECENTLY_FINISHED] = on }
+    suspend fun setShowDownloadsTab(on: Boolean) = store.edit { it[SHOW_DOWNLOADS_TAB] = on }
 
     // ── Library filters, remembered per library ───────────────────────────
 
@@ -283,6 +285,7 @@ class Settings internal constructor(private val context: Context, private val ci
         val SHAKE_TO_RESET = booleanPreferencesKey("shake_to_reset")
         val VOLUME_KEY_PAGING = booleanPreferencesKey("volume_key_paging")
         val VOLUME_KEY_REVERSE = booleanPreferencesKey("volume_key_reverse")
+        val SHOW_DOWNLOADS_TAB = booleanPreferencesKey("show_downloads_tab")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val HOME_UP_NEXT = booleanPreferencesKey("home_up_next")
         val HOME_RECENTLY_FINISHED = booleanPreferencesKey("home_recently_finished")

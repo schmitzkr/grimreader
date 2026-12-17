@@ -56,14 +56,26 @@ import javax.inject.Inject
 class DownloadsViewModel @Inject constructor(val downloads: DownloadManager) : ViewModel()
 
 @Composable
-fun DownloadsScreen(onBack: () -> Unit, onOpenBook: (Long) -> Unit, vm: DownloadsViewModel = hiltViewModel()) {
+fun DownloadsScreen(onBack: (() -> Unit)? = null, onOpenBook: (Long) -> Unit, vm: DownloadsViewModel = hiltViewModel()) {
     val state by vm.downloads.state.collectAsStateWithLifecycle()
     val entries = state.values.sortedWith(compareBy({ !it.isActive }, { it.title.lowercase() }))
     val total = entries.filter { it.isDone }.sumOf { it.bytes }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (onBack != null) 8.dp else 16.dp,
+                    end = 16.dp,
+                    top = if (onBack != null) 4.dp else 12.dp,
+                    bottom = 4.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            }
             Column(Modifier.weight(1f)) {
                 Text("Downloads", style = MaterialTheme.typography.headlineMedium)
                 Text(

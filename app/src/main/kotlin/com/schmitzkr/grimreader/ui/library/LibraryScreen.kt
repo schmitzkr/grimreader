@@ -148,8 +148,7 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { books.filterOptions(libraryId) }.onSuccess { options ->
                 // The file types count a book once per format it comes in.
-                val total = runCatching { books.libraryBookCount(libraryId) }
-                    .getOrElse { options.fileTypes.sumOf { o -> o.count } }
+                val total = books.libraryBookCount(libraryId) ?: options.fileTypes.sumOf { o -> o.count }
                 state.update {
                     it.copy(
                         statusCounts = statusCounts(total, options.readStatuses),

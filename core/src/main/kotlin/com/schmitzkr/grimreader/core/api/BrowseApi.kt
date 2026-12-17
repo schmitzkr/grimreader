@@ -1,7 +1,14 @@
 package com.schmitzkr.grimreader.core.api
 
+import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.core.model.BrowsePage
+import com.schmitzkr.grimreader.core.model.PageResponse
+import com.schmitzkr.grimreader.core.model.ServerBook
 import com.schmitzkr.grimreader.core.update.isNewerVersion
 import com.schmitzkr.grimreader.core.update.parseVersion
+
+/** The most `/books/page` sends at once; asking for more is refused. */
+const val BROWSE_PAGE_SIZE = 100
 
 /** The first release whose `/books` API can stand in for `/app`. */
 private val BROWSE_API_SINCE = listOf(3, 6, 0)
@@ -24,3 +31,16 @@ internal fun hasBrowseApi(version: String?): Boolean {
  */
 internal fun facets(vararg selections: Pair<String, Any>): List<String> =
     if (selections.isEmpty()) emptyList() else selections.map { (key, value) -> "$key:$value" } + ""
+
+/** The `sort` for `/books/page` that gives the order `/app` has for [sort] and [dir]. */
+internal fun browseSort(sort: String?, dir: String?): String {
+    val keys = when (sort) {
+        "title" -> listOf("title")
+        "series" -> listOf("seriesName", "seriesNumber")
+        else -> listOf("addedOn")
+    }
+    return keys.joinToString(",") { if (dir == "asc") it else "-$it" }
+}
+
+internal fun BrowsePage<ServerBook>.toPageResponse(): PageResponse<Book> =
+    PageResponse(content.map { it.toBook() }, page.number, page.size, page.totalElements)

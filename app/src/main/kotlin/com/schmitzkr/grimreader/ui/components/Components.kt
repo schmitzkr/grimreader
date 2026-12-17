@@ -156,6 +156,7 @@ fun BookTile(
     fallbackUrl: String? = null,
     offlineCoverUrl: String? = null,
     downloaded: Boolean = false,
+    showSubtitle: Boolean = false,
 ) {
     val progress = book.normalizedReadProgress
     val state = listOfNotNull(
@@ -176,6 +177,15 @@ fun BookTile(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        if (showSubtitle) book.displaySubtitle?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         val author = book.authors.firstOrNull()
         if (!author.isNullOrBlank()) {
             Text(
@@ -199,6 +209,8 @@ fun BookGrid(
     fallbackUrl: ((Book) -> String?)? = null,
     offlineCoverUrl: ((Book) -> String?)? = null,
     downloadedIds: Set<Long> = emptySet(),
+    /** Only servers from 3.6.0 send subtitles in lists. */
+    showSubtitles: Boolean = false,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 120.dp),
@@ -215,6 +227,7 @@ fun BookGrid(
                 fallbackUrl = fallbackUrl?.invoke(book),
                 offlineCoverUrl = offlineCoverUrl?.invoke(book),
                 downloaded = book.id in downloadedIds,
+                showSubtitle = showSubtitles,
             )
         }
     }

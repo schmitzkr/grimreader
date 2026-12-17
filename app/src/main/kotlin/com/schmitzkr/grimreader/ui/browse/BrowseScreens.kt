@@ -345,6 +345,7 @@ fun TitledBookList(
     onBack: () -> Unit,
     onOpenBook: (Long) -> Unit,
     vm: BookListViewModel,
+    showSubtitles: Boolean = false,
     start: (BookListViewModel) -> Unit,
 ) {
     LaunchedEffect(title) { start(vm) }
@@ -369,6 +370,7 @@ fun TitledBookList(
                     coverUrl = vm::coverUrl,
                     onOpen = onOpenBook,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 160.dp),
+                    showSubtitles = showSubtitles,
                 )
             }
         }

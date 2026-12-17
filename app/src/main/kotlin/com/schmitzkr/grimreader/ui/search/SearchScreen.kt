@@ -155,6 +155,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenBook: (Long) -> Unit, vm: SearchViewM
                 books = s.books,
                 coverUrl = vm::coverUrl,
                 onOpen = { vm.submit(query); onOpenBook(it) },
+                showSubtitles = true,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 160.dp),
             )
         }

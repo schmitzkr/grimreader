@@ -68,6 +68,16 @@ internal suspend fun <T> completeList(
     return if (inAskedOrder) found.values.toList() else found.values.sortedWith(order)
 }
 
+/**
+ * Every item of a list whose order holds from one request to the next, as
+ * `/books/page` keeps it by settling ties by id: its pages fit together.
+ */
+internal suspend fun <T> completeSteadyList(
+    id: (T) -> Any,
+    fetch: Fetch<T>,
+    onFirstPage: (List<T>) -> Unit = {},
+): List<T> = completeList(id, compareBy { 0 }, fetch, listOf(fetch), onFirstPage)
+
 /** The order the server gives for [sort] and [dir], whose own default is the newest first. */
 internal fun bookOrder(sort: String?, dir: String?): Comparator<Book> {
     val ascending: Comparator<Book> = when (sort) {

@@ -98,7 +98,7 @@ digital library server. Kotlin and Jetpack Compose.
 </tr>
 <tr>
 <td><img src="docs/screenshots/login.png" width="300" alt="Sign-in screen"><br>Sign in</td>
-<td></td>
+<td><img src="docs/screenshots/stats.png" width="300" alt="Stats screen"><br>Stats</td>
 </tr>
 </table>
 

@@ -45,15 +45,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.schmitzkr.grimreader.R
@@ -61,11 +61,7 @@ import com.schmitzkr.grimreader.core.model.Book
 
 /** Small uppercase, letter-spaced heading above each section. */
 @Composable
-fun SectionLabel(
-    text: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
-) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Row(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -122,12 +118,7 @@ fun BookCover(
                 .background(Color.Black.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Rounded.DownloadDone,
-                null,
-                tint = Color.White,
-                modifier = Modifier.size(14.dp)
-            )
+            Icon(Icons.Rounded.DownloadDone, null, tint = Color.White, modifier = Modifier.size(14.dp))
         }
         if (!showProgress) return@Box
         val progress = book.normalizedReadProgress
@@ -140,14 +131,8 @@ fun BookCover(
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Rounded.Check,
-                    null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(14.dp)
-                )
+                Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
             }
-
             progress != null && progress > 0 && progress < 1 -> LinearProgressIndicator(
                 progress = { progress.toFloat() },
                 modifier = Modifier
@@ -174,25 +159,15 @@ fun BookTile(
 ) {
     val progress = book.normalizedReadProgress
     val state = listOfNotNull(
-        if (book.isFinished) "Finished" else progress?.takeIf { it > 0 }
-            ?.let { "${(it * 100).toInt()}% read" },
+        if (book.isFinished) "Finished" else progress?.takeIf { it > 0 }?.let { "${(it * 100).toInt()}% read" },
         if (downloaded) "Downloaded" else null,
     ).joinToString(", ")
     Column(
         modifier
             .clickable(onClick = onClick, role = Role.Button)
-            .semantics(mergeDescendants = true) {
-                if (state.isNotEmpty()) stateDescription = state
-            },
+            .semantics(mergeDescendants = true) { if (state.isNotEmpty()) stateDescription = state },
     ) {
-        BookCover(
-            book,
-            coverUrl,
-            Modifier.fillMaxWidth(),
-            fallbackUrl = fallbackUrl,
-            offlineCoverUrl = offlineCoverUrl,
-            downloaded = downloaded
-        )
+        BookCover(book, coverUrl, Modifier.fillMaxWidth(), fallbackUrl = fallbackUrl, offlineCoverUrl = offlineCoverUrl, downloaded = downloaded)
         Spacer(Modifier.height(6.dp))
         Text(
             book.title,
@@ -262,10 +237,7 @@ fun FilterPill(
         onClick = onClick,
         shape = CircleShape,
         color = if (selected) scheme.primary else Color.Transparent,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (selected) scheme.primary else scheme.outlineVariant
-        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) scheme.primary else scheme.outlineVariant),
         modifier = modifier,
     ) {
         Row(
@@ -298,16 +270,9 @@ fun ReaperArt(size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun EmptyState(
-    message: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    art: Boolean = false
-) {
+fun EmptyState(message: String, modifier: Modifier = Modifier, icon: ImageVector? = null, art: Boolean = false) {
     Column(
-        modifier
-            .fillMaxSize()
-            .padding(32.dp),
+        modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -315,12 +280,7 @@ fun EmptyState(
             ReaperArt(120.dp)
             Spacer(Modifier.height(12.dp))
         } else icon?.let {
-            Icon(
-                it,
-                null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(40.dp)
-            )
+            Icon(it, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
             Spacer(Modifier.height(12.dp))
         }
         Text(
@@ -341,17 +301,11 @@ fun ErrorState(
     onSecondary: (() -> Unit)? = null,
 ) {
     Column(
-        modifier
-            .fillMaxSize()
-            .padding(32.dp),
+        modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
+        Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Button(onClick = onRetry) { Text("Retry") }
         if (secondaryLabel != null && onSecondary != null) {
@@ -366,7 +320,7 @@ fun LoadingState(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
-/** A rounded card on the next surface step with a hairline border. */
+/** A message with an OK button in the accent, at a tone that reads on the snackbar's inverse surface. */
 @Composable
 fun MessageSnackbar(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Snackbar(
@@ -380,6 +334,7 @@ fun MessageSnackbar(message: String, onDismiss: () -> Unit, modifier: Modifier =
     ) { Text(message) }
 }
 
+/** A rounded card on the next surface step with a hairline border. */
 @Composable
 fun GrimCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(

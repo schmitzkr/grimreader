@@ -34,8 +34,7 @@ enum class Accent(val label: String, val color: Color) {
     SLATE("Slate", Color(0xFF8A96A8));
 
     companion object {
-        fun byName(name: String?): Accent =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VIOLET
+        fun byName(name: String?): Accent = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VIOLET
     }
 }
 

@@ -2,7 +2,6 @@ package com.schmitzkr.grimreader.ui.reader
 
 import android.app.Activity
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -13,6 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,13 +35,13 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,8 +63,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -87,17 +87,17 @@ import coil3.request.ImageRequest
 import coil3.request.maxBitmapSize
 import coil3.request.transformations
 import coil3.size.Dimension
+import coil3.size.Size as CoilSize
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.PageFormat
 import com.schmitzkr.grimreader.core.model.PageProgress
 import com.schmitzkr.grimreader.core.model.pageRatios
-import com.schmitzkr.grimreader.core.series.SeriesNeighbours
-import com.schmitzkr.grimreader.core.series.canContinue
-import com.schmitzkr.grimreader.core.series.seriesNeighbours
+import android.net.Uri
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.ComicFit
 import com.schmitzkr.grimreader.data.ComicOptionLevel
 import com.schmitzkr.grimreader.data.ComicOptions
+import com.schmitzkr.grimreader.data.comicSeriesKey
 import com.schmitzkr.grimreader.data.DownloadManager
 import com.schmitzkr.grimreader.data.ProgressLoad
 import com.schmitzkr.grimreader.data.ProgressSyncGate
@@ -106,12 +106,14 @@ import com.schmitzkr.grimreader.data.RemoteResolution
 import com.schmitzkr.grimreader.data.SessionKind
 import com.schmitzkr.grimreader.data.SessionRepository
 import com.schmitzkr.grimreader.data.Settings
-import com.schmitzkr.grimreader.data.comicSeriesKey
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.MessageSnackbar
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.schmitzkr.grimreader.core.series.SeriesNeighbours
+import com.schmitzkr.grimreader.core.series.canContinue
+import com.schmitzkr.grimreader.core.series.seriesNeighbours
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,19 +124,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import kotlin.math.roundToInt
-import coil3.size.Size as CoilSize
 
 /** What a page shows: an authenticated URL for a comic page, or a rendered PDF page. */
 sealed interface PageSource {
     val count: Int
-
-    data class Comic(val urls: List<String>) : PageSource {
-        override val count get() = urls.size
-    }
-
-    data class Pdf(val pages: PdfPages) : PageSource {
-        override val count get() = pages.pageCount
-    }
+    data class Comic(val urls: List<String>) : PageSource { override val count get() = urls.size }
+    data class Pdf(val pages: PdfPages) : PageSource { override val count get() = pages.pageCount }
 }
 
 data class ReaderUiState(
@@ -212,13 +207,8 @@ class PageReaderViewModel @Inject constructor(
 
     /** A slider jump: the pager follows through [jumpTo]. */
     val jumpTo = MutableStateFlow<Int?>(null)
-    fun jump(index: Int) {
-        syncGate.markUserMoved(); jumpTo.value = index
-    }
-
-    fun jumped() {
-        jumpTo.value = null
-    }
+    fun jump(index: Int) { syncGate.markUserMoved(); jumpTo.value = index }
+    fun jumped() { jumpTo.value = null }
 
     private fun indexFor(progress: PageProgress?, pageCount: Int): Int = when (format) {
         PageFormat.CBX -> progress?.let { pageNumbers.indexOf(it.page).takeIf { i -> i >= 0 } } ?: 0
@@ -231,13 +221,10 @@ class PageReaderViewModel @Inject constructor(
             downloads.awaitReady()
             // A downloaded copy opens straight from disk without waiting on the server.
             val local = downloads.record(bookId)?.takeIf { it.kind == format.bookType }
-            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse {
-                downloads.record(bookId)?.book ?: throw it
-            }
+            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
             bookFileId = book.fileIdFor(format)
             seriesKey = comicSeriesKey(book.libraryId, book.seriesName)
-            val options =
-                if (format == PageFormat.CBX) settings.comicOptions(bookId, seriesKey) else null
+            val options = if (format == PageFormat.CBX) settings.comicOptions(bookId, seriesKey) else null
             val rtl = options?.rtl ?: false
             val webtoon = options?.webtoon ?: false
             val fit = options?.fit ?: ComicFit.SCREEN
@@ -249,20 +236,13 @@ class PageReaderViewModel @Inject constructor(
                 PageFormat.CBX -> {
                     val localPages = local?.let { downloads.localPages(bookId) }
                     if (localPages != null) {
-                        pageNumbers = local.pages.takeIf { it.size == localPages.size }
-                            ?: (1..localPages.size).toList()
+                        pageNumbers = local.pages.takeIf { it.size == localPages.size } ?: (1..localPages.size).toList()
                         PageSource.Comic(localPages.map { Uri.fromFile(it).toString() })
                     } else {
-                        PageSource.Comic(books.comicPages(bookId).also { pageNumbers = it }
-                            .map { books.comicPageUrl(bookId, it) })
+                        PageSource.Comic(books.comicPages(bookId).also { pageNumbers = it }.map { books.comicPageUrl(bookId, it) })
                     }
                 }
-
-                PageFormat.PDF -> PageSource.Pdf(
-                    openPdf(
-                        book,
-                        local?.let { downloads.localBookFile(bookId) })
-                )
+                PageFormat.PDF -> PageSource.Pdf(openPdf(book, local?.let { downloads.localBookFile(bookId) }))
             }
             if (format == PageFormat.PDF) pageNumbers = (1..source.count).toList()
             remoteProgressJob?.cancel()
@@ -270,12 +250,7 @@ class PageReaderViewModel @Inject constructor(
                 ProgressLoad(null)
             } else {
                 runCatching {
-                    books.loadPageProgress(
-                        bookId,
-                        format,
-                        preferLocal = local != null,
-                        remoteScope = viewModelScope
-                    )
+                    books.loadPageProgress(bookId, format, preferLocal = local != null, remoteScope = viewModelScope)
                 }.getOrElse {
                     if (it is CancellationException) throw it
                     ProgressLoad(null)
@@ -294,20 +269,7 @@ class PageReaderViewModel @Inject constructor(
                 onError = { e -> state.update { it.copy(syncError = friendlyError(e)) } },
             )
             state.update {
-                it.copy(
-                    loading = false,
-                    title = book.title,
-                    source = source,
-                    initialIndex = initial,
-                    index = initial,
-                    rtl = rtl,
-                    webtoon = webtoon,
-                    fit = fit,
-                    trim = trim,
-                    seriesName = seriesName,
-                    optionsPerSeries = perSeries,
-                    night = night
-                )
+                it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, fit = fit, trim = trim, seriesName = seriesName, optionsPerSeries = perSeries, night = night)
             }
             if (pendingRemote != null) {
                 remoteProgressJob = viewModelScope.launch {
@@ -316,24 +278,16 @@ class PageReaderViewModel @Inject constructor(
                         RemoteProgress.Unreachable
                     }
                     val remoteIndex = when (remote) {
-                        is RemoteProgress.Found -> RemoteProgress.Found(
-                            indexFor(
-                                remote.value,
-                                source.count
-                            )
-                        )
-
+                        is RemoteProgress.Found -> RemoteProgress.Found(indexFor(remote.value, source.count))
                         RemoteProgress.None -> RemoteProgress.None
                         RemoteProgress.Unreachable -> RemoteProgress.Unreachable
                     }
-                    when (val res =
-                        syncGate.onRemoteResolved(remoteIndex, initial) { a, b -> a == b }) {
+                    when (val res = syncGate.onRemoteResolved(remoteIndex, initial) { a, b -> a == b }) {
                         is RemoteResolution.Jump -> {
                             openedIndex = res.target
                             state.update { it.copy(index = res.target) }
                             jumpTo.value = res.target
                         }
-
                         is RemoteResolution.Flush -> saver?.pageChanged(res.value)
                         RemoteResolution.Ready -> {}
                     }
@@ -374,8 +328,7 @@ class PageReaderViewModel @Inject constructor(
      * of the series stand in for it: they are the ones that would open anyway.
      */
     private fun findSeriesNeighbours(book: Book) {
-        val name =
-            book.seriesName?.takeIf { it.isNotBlank() && book.seriesNumber != null } ?: return
+        val name = book.seriesName?.takeIf { it.isNotBlank() && book.seriesNumber != null } ?: return
         viewModelScope.launch {
             val inSeries = try {
                 books.allSeriesBooks(name)
@@ -383,9 +336,7 @@ class PageReaderViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.IO) {
-                    downloads.downloadedIds().mapNotNull { id ->
-                        downloads.record(id)?.takeIf { it.kind == PageFormat.CBX.bookType }?.book
-                    }
+                    downloads.downloadedIds().mapNotNull { id -> downloads.record(id)?.takeIf { it.kind == PageFormat.CBX.bookType }?.book }
                 }
             }
             val neighbours = seriesNeighbours(book, inSeries)
@@ -403,16 +354,15 @@ class PageReaderViewModel @Inject constructor(
         }
     }
 
-    private suspend fun openPdf(book: Book, localFile: File?): PdfPages =
-        withContext(Dispatchers.IO) {
-            val file = localFile ?: run {
-                val dir = File(context.cacheDir, "books").apply { mkdirs() }
-                File(dir, "pdf_${book.id}.pdf").also { f ->
-                    if (!f.exists() || f.length() == 0L) books.downloadToFile(book, bookFileId, f)
-                }
+    private suspend fun openPdf(book: Book, localFile: File?): PdfPages = withContext(Dispatchers.IO) {
+        val file = localFile ?: run {
+            val dir = File(context.cacheDir, "books").apply { mkdirs() }
+            File(dir, "pdf_${book.id}.pdf").also { f ->
+                if (!f.exists() || f.length() == 0L) books.downloadToFile(book, bookFileId, f)
             }
-            PdfPages(file).also { pdf = it }
         }
+        PdfPages(file).also { pdf = it }
+    }
 
     fun pageChanged(index: Int) {
         state.update { it.copy(index = index) }
@@ -443,43 +393,23 @@ class PageReaderViewModel @Inject constructor(
 
     fun setRtl(rtl: Boolean) = viewModelScope.launch {
         state.update { it.copy(rtl = rtl) }
-        settings.setComicOptions(
-            bookId,
-            seriesKey,
-            state.value.optionsPerSeries,
-            ComicOptionLevel(rtl = rtl)
-        )
+        settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(rtl = rtl))
     }
 
     fun setWebtoon(webtoon: Boolean) = viewModelScope.launch {
         state.update { it.copy(webtoon = webtoon) }
         if (webtoon) loadPageRatios()
-        settings.setComicOptions(
-            bookId,
-            seriesKey,
-            state.value.optionsPerSeries,
-            ComicOptionLevel(webtoon = webtoon)
-        )
+        settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(webtoon = webtoon))
     }
 
     fun setTrim(trim: Boolean) = viewModelScope.launch {
         state.update { it.copy(trim = trim) }
-        settings.setComicOptions(
-            bookId,
-            seriesKey,
-            state.value.optionsPerSeries,
-            ComicOptionLevel(trim = trim)
-        )
+        settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(trim = trim))
     }
 
     fun setFit(fit: ComicFit) = viewModelScope.launch {
         state.update { it.copy(fit = fit) }
-        settings.setComicOptions(
-            bookId,
-            seriesKey,
-            state.value.optionsPerSeries,
-            ComicOptionLevel(fit = fit)
-        )
+        settings.setComicOptions(bookId, seriesKey, state.value.optionsPerSeries, ComicOptionLevel(fit = fit))
     }
 
     /** Keeps this book's options for its whole series, or for the book alone, carrying the current ones over. */
@@ -488,13 +418,7 @@ class PageReaderViewModel @Inject constructor(
         val s = state.value
         if (s.optionsPerSeries == perSeries) return@launch
         state.update { it.copy(optionsPerSeries = perSeries) }
-        val current = ComicOptions(
-            rtl = s.rtl,
-            webtoon = s.webtoon,
-            fit = s.fit,
-            trim = s.trim,
-            perSeries = perSeries
-        )
+        val current = ComicOptions(rtl = s.rtl, webtoon = s.webtoon, fit = s.fit, trim = s.trim, perSeries = perSeries)
         settings.keepComicOptions(bookId, series, perSeries, current)
     }
 
@@ -514,9 +438,7 @@ class PageReaderViewModel @Inject constructor(
         viewModelScope.launch {
             val s = saver
             val toSave = syncGate.onStopOrExit(state.value.index)
-            if (s != null && toSave != null && (state.value.source?.count ?: 0) > 0) s.saveNow(
-                toSave
-            )
+            if (s != null && toSave != null && (state.value.source?.count ?: 0) > 0) s.saveNow(toSave)
             background()
             if (toSave != null) books.notifyProgressChanged(bookId)
             then()
@@ -569,11 +491,8 @@ fun PageReaderScreen(
     LaunchedEffect(chrome) {
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (chrome) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(
-            WindowInsetsCompat.Type.systemBars()
-        )
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (chrome) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
     }
     // The status bar and gesture nav bar sit directly over the page (always
     // black for comics, night-mode-dependent for PDF), not over ReaderBar's
@@ -605,8 +524,7 @@ fun PageReaderScreen(
 
     KeepScreenOn(vm.keepScreenOn)
     Box(
-        Modifier
-            .fillMaxSize()
+        Modifier.fillMaxSize()
             .background(if (state.night || format == PageFormat.CBX) Color.Black else Color.White)
             .onGloballyPositioned { rootCoords = it },
     ) {
@@ -628,7 +546,6 @@ fun PageReaderScreen(
                     knownRatios = state.pageRatios,
                 )
             }
-
             state.source != null -> {
                 val source = state.source!!
                 // The page last on screen, not the one the book opened at, so
@@ -666,13 +583,7 @@ fun PageReaderScreen(
                 ) { index ->
                     // Fit applies to comics; a PDF page is always fitted to the screen.
                     val fit = if (source is PageSource.Comic) state.fit else ComicFit.SCREEN
-                    val zoomState = remember(fit, state.rtl) {
-                        PageZoomState(
-                            fit,
-                            state.rtl,
-                            atEnd = index < pager.currentPage
-                        )
-                    }
+                    val zoomState = remember(fit, state.rtl) { PageZoomState(fit, state.rtl, atEnd = index < pager.currentPage) }
                     androidx.compose.runtime.DisposableEffect(zoomState, index) {
                         pageStates[index] = zoomState
                         onDispose { if (pageStates[index] === zoomState) pageStates.remove(index) }
@@ -690,9 +601,7 @@ fun PageReaderScreen(
                                 else -> chrome = !chrome
                             }
                         },
-                        onZoomChanged = { z ->
-                            zoomedPage = if (z) index else zoomedPage.takeIf { it != index }
-                        },
+                        onZoomChanged = { z -> zoomedPage = if (z) index else zoomedPage.takeIf { it != index } },
                         // A page that stops being current is held back at 1× by the box
                         // itself, so a zoomed page jumped away from (slider) reopens at fit,
                         // and waits at the side the reader will arrive from.
@@ -701,13 +610,7 @@ fun PageReaderScreen(
                         state = zoomState,
                     ) {
                         when (source) {
-                            is PageSource.Comic -> ComicPage(
-                                source.urls[index],
-                                index,
-                                zoomState,
-                                state.trim
-                            )
-
+                            is PageSource.Comic -> ComicPage(source.urls[index], index, zoomState, state.trim)
                             is PageSource.Pdf -> PdfPage(source.pages, index, night = state.night)
                         }
                     }
@@ -715,34 +618,15 @@ fun PageReaderScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = chrome,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter)
-        ) {
-            ReaderBar(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = 8.dp)
-            ) {
+        AnimatedVisibility(visible = chrome, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            ReaderBar(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp)) {
                 IconButton(onClick = exit) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                Text(
-                    state.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (format == PageFormat.CBX) IconButton(onClick = { options = true }) {
                     Icon(Icons.Rounded.Tune, "Reading options")
                 }
                 if (format == PageFormat.PDF) IconButton(onClick = vm::toggleNight) {
-                    Icon(
-                        if (state.night) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        "Night mode"
-                    )
+                    Icon(if (state.night) Icons.Outlined.LightMode else Icons.Outlined.DarkMode, "Night mode")
                 }
             }
         }
@@ -750,94 +634,45 @@ fun PageReaderScreen(
         // On the first page the book before it in the series is offered, on the last the
         // one after; both on a single-page book. They show with the rest of the chrome.
         val previousInSeries = state.series.previous?.takeIf { source != null && state.index == 0 }
-        val nextInSeries =
-            state.series.next?.takeIf { source != null && state.index == source.count - 1 }
+        val nextInSeries = state.series.next?.takeIf { source != null && state.index == source.count - 1 }
         Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 8.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AnimatedVisibility(
-                visible = chrome && previousInSeries != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            AnimatedVisibility(visible = chrome && previousInSeries != null, enter = fadeIn(), exit = fadeOut()) {
                 previousInSeries?.let { b ->
                     SeriesBar(b, next = false) {
-                        TextButton(onClick = {
-                            vm.exit {
-                                onOpenComic(
-                                    b.id,
-                                    false
-                                )
-                            }
-                        }) { Text("Open") }
+                        TextButton(onClick = { vm.exit { onOpenComic(b.id, false) } }) { Text("Open") }
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = chrome && nextInSeries != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            AnimatedVisibility(visible = chrome && nextInSeries != null, enter = fadeIn(), exit = fadeOut()) {
                 nextInSeries?.let { b ->
                     SeriesBar(b, next = true) {
                         // Start always; Continue too when it has been read part of the way.
-                        TextButton(onClick = {
-                            vm.exit {
-                                onOpenComic(
-                                    b.id,
-                                    true
-                                )
-                            }
-                        }) { Text("Start") }
+                        TextButton(onClick = { vm.exit { onOpenComic(b.id, true) } }) { Text("Start") }
                         if (state.nextHasPlace) {
-                            FilledTonalButton(onClick = {
-                                vm.exit {
-                                    onOpenComic(
-                                        b.id,
-                                        false
-                                    )
-                                }
-                            }) { Text("Continue") }
+                            FilledTonalButton(onClick = { vm.exit { onOpenComic(b.id, false) } }) { Text("Continue") }
                         }
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = chrome && source != null && source.count > 1,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            AnimatedVisibility(visible = chrome && source != null && source.count > 1, enter = fadeIn(), exit = fadeOut()) {
                 val count = source?.count ?: 1
-                val previewIndex =
-                    (drag ?: state.index.toFloat()).roundToInt().coerceIn(0, count - 1)
+                val previewIndex = (drag ?: state.index.toFloat()).roundToInt().coerceIn(0, count - 1)
                 ReaderBar(Modifier.fillMaxWidth()) {
-                    Text(
-                        "${previewIndex + 1} / $count",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(start = 12.dp)
-                    )
+                    Text("${previewIndex + 1} / $count", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
                     Spacer(Modifier.width(12.dp))
                     Slider(
                         value = drag ?: state.index.toFloat(),
                         onValueChange = { drag = it },
+                        onValueChangeFinished = { drag?.let { vm.jump(it.roundToInt()) }; drag = null },
                         valueRange = 0f..(count - 1).toFloat(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                            .onGloballyPositioned { sliderCoords = it }
+                        modifier = Modifier.weight(1f).padding(end = 8.dp).onGloballyPositioned { sliderCoords = it }
                             .semantics {
                                 contentDescription = "Page"
                                 stateDescription = "Page ${previewIndex + 1} of $count"
                             },
-                        onValueChangeFinished = {
-                            drag?.let { vm.jump(it.roundToInt()) }
-                            drag = null
-                        },
                     )
                 }
             }
@@ -863,12 +698,7 @@ fun PageReaderScreen(
                 shadowElevation = 8.dp,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (centerX - widthPx / 2f).roundToInt(),
-                            (sliderTopLeft.y - heightPx - gapPx).roundToInt()
-                        )
-                    }
+                    .offset { IntOffset((centerX - widthPx / 2f).roundToInt(), (sliderTopLeft.y - heightPx - gapPx).roundToInt()) }
                     .width(PREVIEW_WIDTH)
                     .height(PREVIEW_HEIGHT),
             ) {
@@ -877,24 +707,12 @@ fun PageReaderScreen(
         }
         if (options && format == PageFormat.CBX) {
             ComicOptionsSheet(onDismiss = { options = false }) {
-                OptionChoices(
-                    "Reading mode",
-                    listOf("Pages", "Webtoon"),
-                    selected = if (state.webtoon) 1 else 0
-                ) { vm.setWebtoon(it == 1) }
+                OptionChoices("Reading mode", listOf("Pages", "Webtoon"), selected = if (state.webtoon) 1 else 0) { vm.setWebtoon(it == 1) }
                 // Direction means nothing to a strip read top to bottom.
                 if (!state.webtoon) {
-                    OptionChoices(
-                        "Direction",
-                        listOf("Left to right", "Right to left"),
-                        selected = if (state.rtl) 1 else 0
-                    ) { vm.setRtl(it == 1) }
+                    OptionChoices("Direction", listOf("Left to right", "Right to left"), selected = if (state.rtl) 1 else 0) { vm.setRtl(it == 1) }
                     // A strip is always as wide as the screen.
-                    OptionChoices(
-                        "Fit",
-                        listOf("Screen", "Width", "Height", "Original"),
-                        selected = state.fit.ordinal
-                    ) {
+                    OptionChoices("Fit", listOf("Screen", "Width", "Height", "Original"), selected = state.fit.ordinal) {
                         vm.setFit(ComicFit.entries[it])
                     }
                 }
@@ -916,21 +734,10 @@ fun PageReaderScreen(
         }
 
         if (state.exiting) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f)),
-                contentAlignment = Alignment.Center
-            ) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
         state.syncError?.let {
-            MessageSnackbar(
-                message = "Could not sync reading progress: $it",
-                onDismiss = vm::clearSyncError,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(16.dp),
-            )
+            MessageSnackbar("Could not sync reading progress: $it", onDismiss = vm::clearSyncError, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
         }
     }
 }
@@ -969,21 +776,11 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
         if (trim && screen == IntSize.Zero) return
         val model: Any = remember(url, trim, screen) {
             if (!trim) url else ImageRequest.Builder(context).data(url)
-                .size(
-                    CoilSize(
-                        decodeSide(screen.width, trim = true),
-                        decodeSide(screen.height, trim = true)
-                    )
-                )
+                .size(CoilSize(decodeSide(screen.width, trim = true), decodeSide(screen.height, trim = true)))
                 .transformations(TrimMarginsTransformation.All)
                 .build()
         }
-        AsyncImage(
-            model = model,
-            contentDescription = "Page ${index + 1}",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
+        AsyncImage(model = model, contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         return
     }
     val box = zoom.box
@@ -996,16 +793,12 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
             // page sharp without letting it outgrow what a canvas will draw.
             ComicFit.WIDTH -> {
                 val w = decodeSide(box.width, trim)
-                b.size(CoilSize(Dimension(w), Dimension.Undefined))
-                    .maxBitmapSize(CoilSize(w, otherSideLimit(w)))
+                b.size(CoilSize(Dimension(w), Dimension.Undefined)).maxBitmapSize(CoilSize(w, otherSideLimit(w)))
             }
-
             ComicFit.HEIGHT -> {
                 val h = decodeSide(box.height, trim)
-                b.size(CoilSize(Dimension.Undefined, Dimension(h)))
-                    .maxBitmapSize(CoilSize(otherSideLimit(h, maxSide = 8192), h))
+                b.size(CoilSize(Dimension.Undefined, Dimension(h))).maxBitmapSize(CoilSize(otherSideLimit(h, maxSide = 8192), h))
             }
-
             else -> b.size(CoilSize.ORIGINAL)
         }
         b.build()
@@ -1027,32 +820,17 @@ private fun ComicPage(url: String, index: Int, zoom: PageZoomState, trim: Boolea
 /** A bar naming the previous or next comic in the series (number and title), with its [actions] at the end. */
 @Composable
 private fun SeriesBar(book: Book, next: Boolean, actions: @Composable RowScope.() -> Unit) {
-    val number =
-        book.seriesNumber?.let { n -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }
-    val label = listOfNotNull(
-        number?.let { "#$it" },
-        book.title.takeIf { it.isNotBlank() }).joinToString(" · ")
+    val number = book.seriesNumber?.let { n -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }
+    val label = listOfNotNull(number?.let { "#$it" }, book.title.takeIf { it.isNotBlank() }).joinToString(" · ")
     ReaderBar(Modifier.fillMaxWidth()) {
         Icon(
             if (next) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
             contentDescription = null,
             modifier = Modifier.padding(start = 8.dp),
         )
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            Text(
-                if (next) "Next in series" else "Previous in series",
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(if (next) "Next in series" else "Previous in series", style = MaterialTheme.typography.labelSmall)
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()
     }
@@ -1068,7 +846,6 @@ private fun PageThumbnail(source: PageSource, index: Int) {
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
-
         is PageSource.Pdf -> {
             val widthPx = with(LocalDensity.current) { PREVIEW_WIDTH.roundToPx() }
             val bitmap by produceState<Bitmap?>(initialValue = null, source, index, widthPx) {
@@ -1097,10 +874,7 @@ private fun PdfPage(pages: PdfPages, index: Int, night: Boolean) {
     }
     val b = bitmap
     if (b == null) {
-        Box(
-            Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) { CircularProgressIndicator() }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     } else {
         Image(
             bitmap = b.asImageBitmap(),

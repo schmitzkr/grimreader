@@ -109,6 +109,11 @@ import com.schmitzkr.grimreader.core.model.Bookmark
 import com.schmitzkr.grimreader.core.model.EpubProgress
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
+import com.schmitzkr.grimreader.data.ProgressLoad
+import com.schmitzkr.grimreader.data.ProgressSyncGate
+import com.schmitzkr.grimreader.data.RemoteProgress
+import com.schmitzkr.grimreader.data.RemoteResolution
 import com.schmitzkr.grimreader.data.SessionKind
 import com.schmitzkr.grimreader.data.SessionRepository
 import com.schmitzkr.grimreader.data.Settings
@@ -117,7 +122,9 @@ import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,6 +183,7 @@ class EpubReaderViewModel @Inject constructor(
     val volumeKeys: VolumeKeyPager,
     private val sessions: SessionRepository,
     private val downloads: DownloadManager,
+    private val network: NetworkMonitor,
     private val context: Context,
 ) : ViewModel() {
     val state = MutableStateFlow(EpubUiState())
@@ -185,6 +193,8 @@ class EpubReaderViewModel @Inject constructor(
     private var bookId = -1L
     private var bookFileId: Long? = null
     private var saver: DebouncedSaver<EpubProgress>? = null
+    private var syncGate = ProgressSyncGate<EpubProgress>()
+    private var remoteProgressJob: Job? = null
     private val json = Json { ignoreUnknownKeys = true }
 
     private var requestedFileId: Long? = null
@@ -202,9 +212,10 @@ class EpubReaderViewModel @Inject constructor(
     private suspend fun load(defaultTheme: String) {
         state.update { it.copy(loading = true, error = null) }
         runCatching {
-            // A downloaded copy is used whenever it is the file asked for; the book itself opens from its record offline.
+            downloads.awaitReady()
+            // A downloaded copy opens straight from disk without waiting on the server.
             val local = downloads.record(bookId)?.takeIf { (it.kind == "EPUB" || it.kind == "FB2") && (requestedFileId == null || requestedFileId == it.fileId) }
-            val book = runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
+            val book = local?.book ?: runCatching { books.book(bookId) }.getOrElse { downloads.record(bookId)?.book ?: throw it }
             val chosen = requestedFileId?.let { id -> book.files.firstOrNull { it.id == id } }
             bookFileId = chosen?.id ?: local?.fileId ?: book.ebookFileId
             val isFb2 = local?.kind == "FB2" ||
@@ -243,7 +254,16 @@ class EpubReaderViewModel @Inject constructor(
                     "$ORIGIN/books/${epub.name}"
                 }
             }
-            val progress = runCatching { books.epubProgress(bookId) }.getOrNull()
+            remoteProgressJob?.cancel()
+            val progressLoad = runCatching {
+                books.loadEpubProgress(bookId, preferLocal = local != null, remoteScope = viewModelScope)
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                ProgressLoad(null)
+            }
+            val progress = progressLoad.initial
+            val pendingRemote = progressLoad.pendingRemote
+            syncGate = ProgressSyncGate(waitingForRemote = pendingRemote != null)
             val theme = settings.epubTheme() ?: defaultTheme
             val font = settings.epubFontPct()
             val family = settings.epubFont()
@@ -261,7 +281,23 @@ class EpubReaderViewModel @Inject constructor(
                     theme = theme, fontPct = font, font = family, linePct = line,
                 )
             }
-            loadBookmarks()
+            if (pendingRemote != null) {
+                remoteProgressJob = viewModelScope.launch {
+                    val remote = runCatching { pendingRemote.await() }.getOrElse {
+                        if (it is CancellationException) throw it
+                        RemoteProgress.Unreachable
+                    }
+                    when (val res = syncGate.onRemoteResolved(remote, progress) { a, b -> a?.cfi == b.cfi }) {
+                        is RemoteResolution.Jump -> {
+                            state.update { it.copy(cfi = res.target.cfi, percentage = res.target.percentage) }
+                            js("reader.display(${JSONObject.quote(res.target.cfi)})")
+                        }
+                        is RemoteResolution.Flush -> saver?.changed(res.value)
+                        RemoteResolution.Ready -> {}
+                    }
+                }
+            }
+            if (network.isOnline.value) loadBookmarks()
         }.onFailure { e -> state.update { it.copy(loading = false, error = friendlyError(e)) } }
     }
 
@@ -271,10 +307,13 @@ class EpubReaderViewModel @Inject constructor(
      * location after that (onLocationsReady re-announces the current one),
      * which would otherwise queue a debounced save behind it.
      */
+    fun userMoved() = syncGate.markUserMoved()
+
     fun relocated(cfi: String, percentage: Double, chapter: String, pageLabel: String) {
         if (state.value.exiting) return
         state.update { it.copy(cfi = cfi, percentage = percentage, chapter = chapter, pageLabel = pageLabel) }
-        saver?.changed(EpubProgress(cfi, percentage))
+        val current = EpubProgress(cfi, percentage)
+        if (syncGate.onPositionChanged(current, isUserMove = false)) saver?.changed(current)
         foreground()
     }
 
@@ -299,10 +338,10 @@ class EpubReaderViewModel @Inject constructor(
 
     private fun js(script: String) { commands.tryEmit(script) }
 
-    fun next() = js("reader.next()")
-    fun prev() = js("reader.prev()")
-    fun goTo(target: String) = js("reader.display(${JSONObject.quote(target)})")
-    fun goToPercentage(p: Double) = js("reader.goToPercentage($p)")
+    fun next() { syncGate.markUserMoved(); js("reader.next()") }
+    fun prev() { syncGate.markUserMoved(); js("reader.prev()") }
+    fun goTo(target: String) { syncGate.markUserMoved(); js("reader.display(${JSONObject.quote(target)})") }
+    fun goToPercentage(p: Double) { syncGate.markUserMoved(); js("reader.goToPercentage($p)") }
 
     fun setTheme(name: String) {
         state.update { it.copy(theme = name) }
@@ -363,6 +402,11 @@ class EpubReaderViewModel @Inject constructor(
 
     fun background() {
         val s = state.value
+        if (syncGate.waitingForRemote && syncGate.userMoved) {
+            remoteProgressJob?.cancel()
+            val toSave = syncGate.onStopOrExit(s.cfi?.let { EpubProgress(it, s.percentage) })
+            if (toSave != null) viewModelScope.launch { saver?.saveNow(toSave) }
+        }
         sessions.end(SessionKind.READER, s.percentage, s.cfi)
     }
 
@@ -370,12 +414,14 @@ class EpubReaderViewModel @Inject constructor(
     fun exit(then: () -> Unit) {
         if (state.value.exiting) return
         state.update { it.copy(exiting = true) }
+        remoteProgressJob?.cancel()
         viewModelScope.launch {
             val s = state.value
-            val cfi = s.cfi
-            if (cfi != null) saver?.saveNow(EpubProgress(cfi, s.percentage))
+            val current = s.cfi?.let { EpubProgress(it, s.percentage) }
+            val toSave = syncGate.onStopOrExit(current)
+            if (toSave != null) saver?.saveNow(toSave)
             background()
-            books.notifyProgressChanged(bookId)
+            if (toSave != null) books.notifyProgressChanged(bookId)
             then()
         }
     }
@@ -412,6 +458,7 @@ private class ReaderBridge(private val vm: EpubReaderViewModel, private val tapp
     private val main = Handler(Looper.getMainLooper())
     private fun onMain(block: () -> Unit) { main.post(block) }
 
+    @JavascriptInterface fun onUserMoved() = onMain { vm.userMoved() }
     @JavascriptInterface fun onRelocated(cfi: String, percentage: Double, chapter: String, atEnd: Boolean, pageLabel: String) = onMain { vm.relocated(cfi, percentage, chapter, pageLabel) }
     @JavascriptInterface fun onReady(tocJson: String) = onMain { vm.ready(tocJson) }
     @JavascriptInterface fun onLocationsReady(total: Int) = onMain { vm.locationsReady(total) }

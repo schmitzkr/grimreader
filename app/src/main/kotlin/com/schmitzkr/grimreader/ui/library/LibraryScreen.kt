@@ -41,6 +41,7 @@ import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.CountedOption
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.data.Settings
 import androidx.compose.material.icons.rounded.DownloadDone
 import kotlinx.coroutines.Job
@@ -120,7 +121,8 @@ data class LibraryUiState(
 class LibraryViewModel @Inject constructor(
     private val books: BooksRepository,
     private val settings: Settings,
-    downloads: DownloadManager,
+    private val downloads: DownloadManager,
+    private val network: NetworkMonitor,
 ) : ViewModel() {
     val downloadedIds = downloads.state
         .map { m -> m.filterValues { it.isDone }.keys }
@@ -163,8 +165,14 @@ class LibraryViewModel @Inject constructor(
         books.progressChanged.collect { load(quiet = true) }
     }
 
-    fun coverUrl(book: Book) = books.coverUrl(book)
-    fun fallbackCoverUrl(book: Book): String? = if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+    fun coverUrl(book: Book): String =
+        if (!network.isOnline.value) downloads.localCoverUri(book.id) ?: books.coverUrl(book)
+        else books.coverUrl(book)
+
+    fun fallbackCoverUrl(book: Book): String? =
+        if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+
+    fun offlineCoverUrl(book: Book): String? = downloads.localCoverUri(book.id)
 
     fun setSort(sort: LibrarySort) { state.update { it.copy(sort = sort) }; load(); rememberFilters() }
     fun setType(type: TypeFilter) { state.update { it.copy(type = type) }; load(); rememberFilters() }
@@ -319,6 +327,7 @@ fun LibraryScreen(
                     onOpen = onOpenBook,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 160.dp),
                     fallbackUrl = vm::fallbackCoverUrl,
+                    offlineCoverUrl = vm::offlineCoverUrl,
                     downloadedIds = downloaded,
                 )
             }

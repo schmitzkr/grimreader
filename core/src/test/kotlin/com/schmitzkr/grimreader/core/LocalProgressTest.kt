@@ -2,12 +2,18 @@ package com.schmitzkr.grimreader.core
 
 import com.schmitzkr.grimreader.core.api.LocalProgress
 import com.schmitzkr.grimreader.core.api.audiobookProgressBody
+import com.schmitzkr.grimreader.core.api.epubProgressBody
+import com.schmitzkr.grimreader.core.api.pageProgressBody
 import com.schmitzkr.grimreader.core.api.parseAudiobookProgress
+import com.schmitzkr.grimreader.core.api.parseProgressPercentage
 import com.schmitzkr.grimreader.core.api.resolveProgress
 import com.schmitzkr.grimreader.core.api.SaveOutcome
 import com.schmitzkr.grimreader.core.api.ServerProgress
 import com.schmitzkr.grimreader.core.api.saveOutcome
 import com.schmitzkr.grimreader.core.model.AudiobookProgress
+import com.schmitzkr.grimreader.core.model.EpubProgress
+import com.schmitzkr.grimreader.core.model.PageFormat
+import com.schmitzkr.grimreader.core.model.PageProgress
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
@@ -72,5 +78,16 @@ class LocalProgressTest {
         val body = audiobookProgressBody(AudiobookProgress(positionMs = 5_000, trackIndex = 3, percentage = 5.0), bookFileId = 9, json)
         assertEquals("3", body["fileProgress"]!!.jsonObject["positionHref"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, localBody["fileProgress"]!!.jsonObject["positionHref"])
+    }
+
+    @Test
+    fun `parseProgressPercentage reads every progress kind`() {
+        assertEquals(5.0, parseProgressPercentage("audiobook", localBody, json)!!, 0.001)
+        val epub = epubProgressBody(EpubProgress("epubcfi(/6/2)", 42.5), bookFileId = 2, json)
+        assertEquals(42.5, parseProgressPercentage("epub", epub, json)!!, 0.001)
+        val pdf = pageProgressBody(PageProgress(10, 25.0), PageFormat.PDF, bookFileId = 3, json)
+        assertEquals(25.0, parseProgressPercentage("pdf", pdf, json)!!, 0.001)
+        val cbx = pageProgressBody(PageProgress(4, 80.0), PageFormat.CBX, bookFileId = 4, json)
+        assertEquals(80.0, parseProgressPercentage("cbx", cbx, json)!!, 0.001)
     }
 }

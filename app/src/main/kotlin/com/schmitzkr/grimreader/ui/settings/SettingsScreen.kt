@@ -67,6 +67,7 @@ import androidx.lifecycle.viewModelScope
 import com.schmitzkr.grimreader.BuildConfig
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.ui.formatBytes
 import com.schmitzkr.grimreader.data.Settings
 import com.schmitzkr.grimreader.data.ThemeMode
@@ -96,9 +97,11 @@ class SettingsViewModel @Inject constructor(
     private val settings: Settings,
     private val updates: UpdateRepository,
     downloads: DownloadManager,
+    private val network: NetworkMonitor,
 ) : ViewModel() {
     val downloadStates = downloads.state
     val user = auth.currentUser
+    val online = network.isOnline
     val latestRelease = updates.latest
     val updateState = updates.state
 
@@ -107,7 +110,9 @@ class SettingsViewModel @Inject constructor(
     fun installUpdate(release: Release) = viewModelScope.launch { updates.install(release) }
 
     /** The What's New sheet needs the latest release even when no check was due. */
-    fun ensureLatestKnown() = viewModelScope.launch { if (updates.latest.value == null) updates.check() }
+    fun ensureLatestKnown() = viewModelScope.launch {
+        if (updates.latest.value == null && network.isOnline.value) updates.check()
+    }
     val serverUrl = settings.serverUrl.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val themeMode = settings.themeMode.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
     val accent = settings.accent.stateIn(viewModelScope, SharingStarted.Eagerly, "violet")
@@ -119,6 +124,7 @@ class SettingsViewModel @Inject constructor(
     val keepScreenOn = settings.keepScreenOn.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val homeUpNext = settings.homeUpNext.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val homeRecentlyFinished = settings.homeRecentlyFinished.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val showDownloadsTab = settings.showDownloadsTab.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settings.setThemeMode(mode) }
     fun setAccent(accent: Accent) = viewModelScope.launch { settings.setAccent(accent.name.lowercase()) }
@@ -130,6 +136,7 @@ class SettingsViewModel @Inject constructor(
     fun setKeepScreenOn(on: Boolean) = viewModelScope.launch { settings.setKeepScreenOn(on) }
     fun setHomeUpNext(on: Boolean) = viewModelScope.launch { settings.setHomeUpNext(on) }
     fun setHomeRecentlyFinished(on: Boolean) = viewModelScope.launch { settings.setHomeRecentlyFinished(on) }
+    fun setShowDownloadsTab(on: Boolean) = viewModelScope.launch { settings.setShowDownloadsTab(on) }
     fun signOut() = viewModelScope.launch { auth.signOut() }
     fun changeServer() = viewModelScope.launch { auth.changeServer() }
 }
@@ -138,6 +145,7 @@ class SettingsViewModel @Inject constructor(
 @Composable
 fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val user by vm.user.collectAsStateWithLifecycle()
+    val online by vm.online.collectAsStateWithLifecycle()
     val serverUrl by vm.serverUrl.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val accent by vm.accent.collectAsStateWithLifecycle()
@@ -149,6 +157,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
     val keepScreenOn by vm.keepScreenOn.collectAsStateWithLifecycle()
     val homeUpNext by vm.homeUpNext.collectAsStateWithLifecycle()
     val homeRecentlyFinished by vm.homeRecentlyFinished.collectAsStateWithLifecycle()
+    val showDownloadsTab by vm.showDownloadsTab.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<String?>(null) }
     var whatsNew by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -171,7 +180,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                             user?.username?.takeIf { it != user?.displayName },
                             user?.email,
                             if (user?.signedInWithSso == true) "Signed in with SSO" else null,
-                        ).joinToString(" · ").ifEmpty { "Loading account…" },
+                        ).joinToString(" · ").ifEmpty { if (online) "Loading account…" else "Offline" },
                     )
                     HorizontalDivider()
                     Item(title = "Server", subtitle = serverUrl ?: "Not set")
@@ -223,12 +232,23 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
             val downloads by vm.downloadStates.collectAsStateWithLifecycle()
             val done = downloads.values.filter { it.isDone }
             GrimCard(Modifier.fillMaxWidth()) {
-                Item(
-                    "Downloads",
-                    if (done.isEmpty()) "Nothing on this device yet"
-                    else "${done.size} book${if (done.size == 1) "" else "s"} · ${formatBytes(done.sumOf { it.bytes })}",
-                    onOpenDownloads,
-                )
+                Column {
+                    Item(
+                        "Downloads",
+                        if (done.isEmpty()) "Nothing on this device yet"
+                        else "${done.size} book${if (done.size == 1) "" else "s"} · ${formatBytes(done.sumOf { it.bytes })}",
+                        onOpenDownloads,
+                    )
+                    HorizontalDivider()
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        ToggleRow(
+                            "Show Downloads in navigation bar",
+                            "Add a Downloads tab to the bottom bar",
+                            showDownloadsTab,
+                            vm::setShowDownloadsTab,
+                        )
+                    }
+                }
             }
         }
 

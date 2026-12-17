@@ -383,6 +383,7 @@ class PlayerController @Inject constructor(
         _state.update { it.copy(chapters = emptyList()) }
         infoJob = scope.launch {
             val fetched = withContext(Dispatchers.IO) {
+                downloads.awaitReady()
                 runCatching { downloads.record(bookId)?.info ?: books.audiobookInfo(bookId) }
                     .onFailure {
                         if (it is CancellationException) throw it

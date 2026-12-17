@@ -35,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,9 +60,8 @@ import com.schmitzkr.grimreader.core.model.BookFile
 import com.schmitzkr.grimreader.core.model.FileReader
 import com.schmitzkr.grimreader.core.model.PageFormat
 import com.schmitzkr.grimreader.ui.components.GrimCard
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import java.io.File
@@ -82,6 +81,7 @@ import com.schmitzkr.grimreader.playback.PlayerController
 import com.schmitzkr.grimreader.ui.components.BookCover
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
+import com.schmitzkr.grimreader.ui.components.MessageSnackbar
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -414,7 +414,7 @@ fun BookDetailScreen(
                                 colors = ctaColors,
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                             ) {
-                                Icon(Icons.Rounded.OpenInNew, null)
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (opening != null) "Fetching…" else "Open with another app")
                             }
@@ -539,10 +539,7 @@ fun BookDetailScreen(
         }
     }
     message?.let {
-        Snackbar(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-            action = { TextButton(onClick = vm::clearMessage) { Text("OK") } },
-        ) { Text(it) }
+        MessageSnackbar(it, onDismiss = vm::clearMessage, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
     }
 }

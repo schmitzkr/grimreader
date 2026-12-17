@@ -8,16 +8,17 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -39,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -60,7 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -84,7 +84,9 @@ import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.ReaperArt
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.theme.Accent
+import com.schmitzkr.grimreader.ui.theme.isDarkTheme
 import com.schmitzkr.grimreader.ui.theme.onColorFor
+import com.schmitzkr.grimreader.ui.theme.resolveColor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -205,20 +207,51 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                         }
                     }
                     Text("Accent", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Accent.entries.forEach { option ->
-                            val selected = option.name.equals(accent, ignoreCase = true)
+                    val supportsSystemAccent = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    val savedAccent = Accent.byName(accent)
+                    val selectedAccent = if (savedAccent == Accent.SYSTEM && !supportsSystemAccent) Accent.VIOLET else savedAccent
+                    val accentOptions = Accent.entries.filter { supportsSystemAccent || it != Accent.SYSTEM }
+                    val dark = themeMode.isDarkTheme()
+                    val dividerThickness = 2.dp
+                    val dividerPadding = 6.dp
+                    val dividerWidth = if (supportsSystemAccent) dividerThickness + dividerPadding * 2 else 0.dp
+                    Row(
+                        Modifier
+                            .widthIn(max = 48.dp * accentOptions.size + dividerWidth)
+                            .fillMaxWidth()
+                            .selectableGroup(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        accentOptions.forEach { option ->
+                            val selected = option == selectedAccent
+                            val color = option.resolveColor(dark)
                             Box(
                                 Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(36.dp)
-                                    .background(option.color, CircleShape)
-                                    .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                    .weight(1f)
+                                    .height(48.dp)
                                     .selectable(selected = selected, role = Role.RadioButton) { vm.setAccent(option) }
                                     .semantics { contentDescription = option.label },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (selected) Icon(Icons.Rounded.Check, null, tint = onColorFor(option.color), modifier = Modifier.size(18.dp))
+                                Box(
+                                    Modifier
+                                        .padding(horizontal = 2.dp)
+                                        .widthIn(max = 36.dp)
+                                        .aspectRatio(1f)
+                                        .background(color, CircleShape)
+                                        .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) Icon(Icons.Rounded.Check, null, tint = onColorFor(color), modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (option == Accent.SYSTEM) {
+                                Spacer(
+                                    Modifier
+                                        .padding(horizontal = dividerPadding)
+                                        .size(width = dividerThickness, height = 28.dp)
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant),
+                                )
                             }
                         }
                     }

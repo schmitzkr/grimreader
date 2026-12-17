@@ -9,6 +9,7 @@ import com.schmitzkr.grimreader.core.model.MagicShelf
 import com.schmitzkr.grimreader.core.model.PageResponse
 import com.schmitzkr.grimreader.core.model.Series
 import com.schmitzkr.grimreader.core.model.SeriesCoverBook
+import com.schmitzkr.grimreader.core.model.ServerBook
 import com.schmitzkr.grimreader.core.model.Shelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +30,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.doubleOrNull
 import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.Callback
@@ -290,6 +295,20 @@ class GrimmoryClient(
      * answer can leave out an audiobook's position.
      */
     suspend fun book(id: Long): Book = if (usesBrowseApi()) api.serverBook(id).toBook() else api.book(id)
+
+    /**
+     * Books like this one, the closest first. 3.6.0 sends them in that
+     * order; before it each came unordered as `{book, similarityScore}`.
+     *
+     * Always asks for the server's maximum: it keeps the list it works out
+     * for the first request, so a shorter one would shorten the web app's too.
+     */
+    suspend fun recommendedBooks(bookId: Long, count: Int): List<Book> =
+        api.recommendations(bookId)
+            .sortedByDescending { (it["similarityScore"] as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
+            .map { json.decodeFromJsonElement<ServerBook>(it["book"] as? JsonObject ?: it).toBook() }
+            .distinctBy { it.id }
+            .take(count)
 
     /** Throws [HttpException] when the server refuses. */
     suspend fun updateReadStatus(bookId: Long, status: String) {

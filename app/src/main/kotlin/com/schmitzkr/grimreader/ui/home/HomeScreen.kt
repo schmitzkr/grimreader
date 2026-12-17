@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -68,6 +67,7 @@ import com.schmitzkr.grimreader.data.UpdateRepository
 import com.schmitzkr.grimreader.data.UpdateState
 import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
 import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
+import com.schmitzkr.grimreader.ui.components.BookRow
 import com.schmitzkr.grimreader.ui.components.BookTile
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.GrimCard
@@ -407,24 +407,14 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     } else {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(row.books, key = { it.id }) { book ->
-                                BookTile(
-                                    book,
-                                    vm.coverUrl(book),
-                                    onClick = { onOpenBook(book.id) },
-                                    modifier = Modifier.width(
-                                        if (book.isAudiobook) (if (wide) 160.dp else 132.dp) else (if (wide) 136.dp else 112.dp),
-                                    ),
-                                    fallbackUrl = vm.fallbackCoverUrl(book),
-                                    offlineCoverUrl = vm.offlineCoverUrl(book),
-                                    downloaded = book.id in downloadedIds,
-                                )
-                            }
-                        }
+                        BookRow(
+                            row.books,
+                            coverUrl = vm::coverUrl,
+                            onOpen = onOpenBook,
+                            fallbackUrl = vm::fallbackCoverUrl,
+                            offlineCoverUrl = vm::offlineCoverUrl,
+                            downloadedIds = downloadedIds,
+                        )
                     }
                     Spacer(Modifier.height(16.dp))
                 }

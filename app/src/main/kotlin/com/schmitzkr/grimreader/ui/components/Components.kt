@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.schmitzkr.grimreader.R
 import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
+import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
 
 /** Small uppercase, letter-spaced heading above each section. */
 @Composable
@@ -194,6 +198,38 @@ fun BookTile(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A sideways-scrolling row of covers. */
+@Composable
+fun BookRow(
+    books: List<Book>,
+    coverUrl: (Book) -> String,
+    onOpen: (Long) -> Unit,
+    fallbackUrl: (Book) -> String?,
+    offlineCoverUrl: (Book) -> String?,
+    downloadedIds: Set<Long>,
+    horizontalPadding: Dp = 16.dp,
+) {
+    val wide = rememberWindowWidth() == WindowWidth.EXPANDED
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(books, key = { it.id }) { book ->
+            BookTile(
+                book,
+                coverUrl(book),
+                onClick = { onOpen(book.id) },
+                modifier = Modifier.width(
+                    if (book.isAudiobook) (if (wide) 160.dp else 132.dp) else (if (wide) 136.dp else 112.dp),
+                ),
+                fallbackUrl = fallbackUrl(book),
+                offlineCoverUrl = offlineCoverUrl(book),
+                downloaded = book.id in downloadedIds,
             )
         }
     }

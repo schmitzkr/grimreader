@@ -114,6 +114,8 @@ class BooksRepository @Inject constructor(
 
     suspend fun book(id: Long): Book = client().book(id)
 
+    suspend fun recommendedBooks(id: Long, count: Int = 12): List<Book> = client().recommendedBooks(id, count)
+
     suspend fun search(query: String): List<Book> = client().searchBooks(query)
 
     suspend fun continueListening(limit: Int = 20): List<Book> = client().inProgressBooks(listOf("AUDIOBOOK"), limit)

@@ -222,6 +222,10 @@ class GrimmoryClient(
     /**
      * Every book matching the filters, however many pages that takes; see
      * [completeList]. [onFirstPage] gets the start of a long list early.
+     *
+     * A [status] that takes in `UNSET` is applied here, not by the server:
+     * its filter leaves out a book whose status was cleared, though it sends
+     * that book without a status like any other nobody opened.
      */
     suspend fun allBooks(
         libraryId: Long? = null,
@@ -233,12 +237,20 @@ class GrimmoryClient(
         shelfId: Long? = null,
         onFirstPage: (List<Book>) -> Unit = {},
     ): List<Book> {
+        val wanted = status?.split(",")?.takeIf { UNSET_STATUS in it }
+        val serverStatus = status.takeIf { wanted == null }
+        fun matching(books: List<Book>) =
+            if (wanted == null) books else books.filter { (it.readStatus ?: UNSET_STATUS) in wanted }
         fun inOrder(sort: String?, dir: String?): suspend (Int) -> PageResponse<Book> = { page ->
-            api.books(libraryId, page, APP_PAGE_SIZE, sort, dir, authors, fileType, status, shelfId)
+            api.books(libraryId, page, APP_PAGE_SIZE, sort, dir, authors, fileType, serverStatus, shelfId)
         }
         val asked = inOrder(sort, dir)
         val walks = if (sort == "title") listOf(asked, inOrder("addedon", "desc")) else listOf(inOrder("title", "asc"), asked)
-        return completeList(Book::id, bookOrder(sort, dir), asked, walks, onFirstPage)
+        val all = completeList(Book::id, bookOrder(sort, dir), asked, walks) { first ->
+            // With none in it, the start would read as an empty list.
+            matching(first).takeIf { it.isNotEmpty() }?.let(onFirstPage)
+        }
+        return matching(all)
     }
 
     suspend fun allSeriesBooks(name: String): List<Book> {

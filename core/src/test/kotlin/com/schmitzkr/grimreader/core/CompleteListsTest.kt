@@ -99,6 +99,24 @@ class CompleteListsTest {
     }
 
     @Test
+    fun `unread books are picked out here, with those whose status was cleared`() = runBlocking {
+        val statuses = mapOf(1 to "\"READ\"", 2 to "null", 3 to "\"UNREAD\"", 4 to "\"UNSET\"", 5 to "\"READING\"")
+        serve(item = { """{"id":$it,"title":"Book $it","readStatus":${statuses[it]}}""" }) { statuses.keys.toList() }
+        val unread = client.allBooks(libraryId = 1, sort = "title", dir = "asc", status = "UNREAD,UNSET")
+        assertEquals(listOf(2L, 3L, 4L), unread.map { it.id })
+        requests.forEach { assertEquals(null, it.queryParameter("status")) }
+    }
+
+    @Test
+    fun `a long list starting with opened books shows no empty start`() = runBlocking {
+        val previews = mutableListOf<Int>()
+        serve(item = { """{"id":$it,"title":"Book ${"%03d".format(it)}","readStatus":${if (it <= 50) "\"READ\"" else "null"}}""" }) { (1..600).toList() }
+        val unread = client.allBooks(sort = "title", dir = "asc", status = "UNREAD,UNSET") { previews += it.size }
+        assertEquals(550, unread.size)
+        assertEquals(emptyList<Int>(), previews)
+    }
+
+    @Test
     fun `only a long list shows its start early`() = runBlocking {
         val previews = mutableListOf<Int>()
         serve { ids }

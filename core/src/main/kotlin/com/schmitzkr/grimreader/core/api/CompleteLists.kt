@@ -13,6 +13,9 @@ import kotlinx.coroutines.sync.withPermit
 /** The most the `/app` lists send per page; asking for more gets this many, without a word. */
 const val APP_PAGE_SIZE = 50
 
+/** The server's name for a book without a read status. */
+internal const val UNSET_STATUS = "UNSET"
+
 /** Bounds a list at 20,000 items. */
 private const val MAX_PAGES = 400
 private const val PARALLEL_PAGES = 4

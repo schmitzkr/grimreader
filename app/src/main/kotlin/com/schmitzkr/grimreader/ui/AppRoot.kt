@@ -78,6 +78,7 @@ import com.schmitzkr.grimreader.ui.search.SearchScreen
 import com.schmitzkr.grimreader.ui.reader.EpubReaderScreen
 import com.schmitzkr.grimreader.ui.reader.PageReaderScreen
 import com.schmitzkr.grimreader.core.model.PageFormat
+import com.schmitzkr.grimreader.core.model.ReadingTarget
 import android.net.Uri
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Explore
@@ -114,6 +115,11 @@ object Routes {
     /** [fromStart] opens at the first page whatever the saved place. */
     fun reader(format: PageFormat, id: Long, fromStart: Boolean = false) =
         "reader/${format.name.lowercase()}/$id" + if (fromStart) "?start=true" else ""
+
+    fun reading(id: Long, target: ReadingTarget) = when (target) {
+        is ReadingTarget.Ebook -> epub(id, target.fileId)
+        is ReadingTarget.Pages -> reader(target.format, id)
+    }
 }
 
 /** Picks the screen from the auth state; everything signed-in lives in [MainShell]. */
@@ -180,6 +186,9 @@ private fun MainShell(vm: RootViewModel) {
                     onOpenBook = { nav.navigate(Routes.book(it)) },
                     onOpenSearch = { nav.navigate(Routes.SEARCH) },
                     onOpenMagicShelf = { nav.navigate(Routes.magicShelf(it)) },
+                    // singleTop: a double tap must not stack two players or readers.
+                    onOpenPlayer = { nav.navigate(Routes.PLAYER) { launchSingleTop = true } },
+                    onRead = { id, target -> nav.navigate(Routes.reading(id, target)) { launchSingleTop = true } },
                 )
             }
             composable(Routes.BROWSE) {
@@ -272,6 +281,7 @@ private fun MainShell(vm: RootViewModel) {
                     onBack = { nav.popBackStack() },
                     onOpenBook = { nav.navigate(Routes.book(it)) },
                     onOpenPlayer = { nav.navigate(Routes.PLAYER) },
+                    onRead = { target -> nav.navigate(Routes.reading(entry.arguments!!.getLong("id"), target)) },
                     onOpenReader = { format -> nav.navigate(Routes.reader(format, entry.arguments!!.getLong("id"))) },
                     onOpenEpub = { fileId -> nav.navigate(Routes.epub(entry.arguments!!.getLong("id"), fileId)) },
                 )

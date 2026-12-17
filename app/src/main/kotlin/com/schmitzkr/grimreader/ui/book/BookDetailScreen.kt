@@ -66,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import java.io.File
 import androidx.compose.material.icons.automirrored.rounded.Send
+import com.schmitzkr.grimreader.data.AppState
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
@@ -79,6 +80,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import com.schmitzkr.grimreader.playback.PlayerController
 import com.schmitzkr.grimreader.ui.components.BookCover
+import com.schmitzkr.grimreader.ui.components.BookRow
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.MessageSnackbar
@@ -88,6 +90,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -181,9 +186,31 @@ class BookDetailViewModel @Inject constructor(
     private val bookId: Long = savedState.get<Long>("id") ?: -1L
     val state = MutableStateFlow<BookUiState>(BookUiState.Loading)
 
+    val isOnline = network.isOnline
+
+    /** Books like this one; empty until they arrive, and when they can't be had. */
+    val moreLikeThis = MutableStateFlow<List<Book>>(emptyList())
+
     init {
         load()
+        viewModelScope.launch { loadMoreLikeThis() }
         viewModelScope.launch { books.progressChanged.collect { if (it == bookId) load(quiet = true) } }
+    }
+
+    /** Waits for the book to be on screen, and asks again after a reconnect if there is still nothing to show. */
+    private suspend fun loadMoreLikeThis() {
+        combine(state, network.isOnline, auth.state) { book, online, app ->
+            book is BookUiState.Ready && online && app == AppState.SignedIn
+        }.distinctUntilChanged().collectLatest { canLoad ->
+            if (!canLoad || moreLikeThis.value.isNotEmpty()) return@collectLatest
+            try {
+                moreLikeThis.value = books.recommendedBooks(bookId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An extra: without it the row just stays away.
+            }
+        }
     }
 
     fun coverUrl(book: Book): String =
@@ -249,6 +276,7 @@ class BookDetailViewModel @Inject constructor(
 fun BookDetailScreen(
     bookId: Long,
     onBack: () -> Unit,
+    onOpenBook: (Long) -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenReader: (PageFormat) -> Unit,
     onOpenEpub: (Long?) -> Unit,
@@ -273,6 +301,8 @@ fun BookDetailScreen(
     val message by vm.message.collectAsStateWithLifecycle()
     val sending by vm.sending.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
+    val moreLikeThis by vm.moreLikeThis.collectAsStateWithLifecycle()
+    val online by vm.isOnline.collectAsStateWithLifecycle()
     var removeConfirm by remember { mutableStateOf<Long?>(null) }
     removeConfirm?.let { bytes ->
         com.schmitzkr.grimreader.ui.downloads.RemoveDownloadDialog(
@@ -298,7 +328,11 @@ fun BookDetailScreen(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(start = 24.dp, end = 24.dp, bottom = 160.dp),
+                        .padding(bottom = 160.dp),
+                ) {
+                // The cover row below scrolls to the page's edges; everything else keeps its margins.
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     BookCover(
@@ -533,6 +567,21 @@ fun BookDetailScreen(
                             )
                         }
                     }
+                }
+                if (online && moreLikeThis.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    // The label pads itself by 16; 8 more lines it up with the page's margins.
+                    SectionLabel("More like this", Modifier.padding(horizontal = 8.dp))
+                    BookRow(
+                        moreLikeThis,
+                        coverUrl = vm::coverUrl,
+                        onOpen = onOpenBook,
+                        fallbackUrl = vm::fallbackCoverUrl,
+                        offlineCoverUrl = vm::offlineCoverUrl,
+                        downloadedIds = downloadStates.filterValues { it.isDone }.keys,
+                        horizontalPadding = 24.dp,
+                    )
+                }
                 }
                 }
             }

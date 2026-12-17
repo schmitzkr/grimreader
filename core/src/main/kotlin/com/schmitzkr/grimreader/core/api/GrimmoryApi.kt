@@ -126,6 +126,10 @@ interface GrimmoryApi {
     @GET("books/{id}")
     suspend fun serverBook(@Path("id") id: Long, @Query("withDescription") withDescription: Boolean = true): ServerBook
 
+    /** Read through [GrimmoryClient.recommendedBooks]: the shape depends on the server's version. [limit] is 25 at most. */
+    @GET("books/{id}/recommendations")
+    suspend fun recommendations(@Path("id") id: Long, @Query("limit") limit: Int = 25): List<JsonObject>
+
     /** An unknown status is accepted and clears the book's current one, so only send names the server has. */
     @POST("books/status")
     suspend fun updateBookStatus(@Body body: BookStatusRequest): Response<Unit>

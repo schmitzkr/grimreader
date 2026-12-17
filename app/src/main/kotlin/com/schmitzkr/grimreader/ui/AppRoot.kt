@@ -270,6 +270,7 @@ private fun MainShell(vm: RootViewModel) {
                 BookDetailScreen(
                     bookId = entry.arguments!!.getLong("id"),
                     onBack = { nav.popBackStack() },
+                    onOpenBook = { nav.navigate(Routes.book(it)) },
                     onOpenPlayer = { nav.navigate(Routes.PLAYER) },
                     onOpenReader = { format -> nav.navigate(Routes.reader(format, entry.arguments!!.getLong("id"))) },
                     onOpenEpub = { fileId -> nav.navigate(Routes.epub(entry.arguments!!.getLong("id"), fileId)) },

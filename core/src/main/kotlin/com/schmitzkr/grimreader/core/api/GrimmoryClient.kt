@@ -275,6 +275,29 @@ class GrimmoryClient(
         }
     }
 
+    // ── One book ──────────────────────────────────────────────────────────
+
+    /**
+     * A book with its description and files. The percentage in it is for
+     * show; where to resume comes from [GrimmoryApi.progress], because this
+     * answer can leave out an audiobook's position.
+     */
+    suspend fun book(id: Long): Book = if (usesBrowseApi()) api.serverBook(id).toBook() else api.book(id)
+
+    /** Throws [HttpException] when the server refuses. */
+    suspend fun updateReadStatus(bookId: Long, status: String) {
+        val response = if (usesBrowseApi()) api.updateBookStatus(BookStatusRequest(listOf(bookId), status))
+        else api.updateReadStatus(bookId, StatusRequest(status))
+        if (!response.isSuccessful) throw HttpException(response)
+    }
+
+    /** Throws [HttpException] when the server refuses. */
+    suspend fun updatePersonalRating(bookId: Long, rating: Int) {
+        val response = if (usesBrowseApi()) api.updateBookRating(BookRatingRequest(listOf(bookId), rating))
+        else api.updatePersonalRating(bookId, RatingRequest(rating))
+        if (!response.isSuccessful) throw HttpException(response)
+    }
+
     // ── Book lists ────────────────────────────────────────────────────────
 
     /** One page of `/books/page`, in this app's terms. */

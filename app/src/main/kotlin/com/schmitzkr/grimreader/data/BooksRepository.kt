@@ -14,8 +14,6 @@ import com.schmitzkr.grimreader.core.api.parsePageProgress
 import com.schmitzkr.grimreader.core.model.PageFormat
 import com.schmitzkr.grimreader.core.model.PageProgress
 import java.io.File
-import com.schmitzkr.grimreader.core.api.StatusRequest
-import com.schmitzkr.grimreader.core.api.RatingRequest
 import com.schmitzkr.grimreader.core.model.AudiobookInfo
 import com.schmitzkr.grimreader.core.model.AudiobookProgress
 import com.schmitzkr.grimreader.core.model.Author
@@ -114,7 +112,7 @@ class BooksRepository @Inject constructor(
 
     suspend fun filterOptions(libraryId: Long): FilterOptions = api.filterOptions(libraryId)
 
-    suspend fun book(id: Long): Book = api.book(id)
+    suspend fun book(id: Long): Book = client().book(id)
 
     suspend fun search(query: String): List<Book> = client().searchBooks(query)
 
@@ -189,7 +187,7 @@ class BooksRepository @Inject constructor(
     }
 
     suspend fun updateReadStatus(bookId: Long, status: String) {
-        api.updateReadStatus(bookId, StatusRequest(status))
+        client().updateReadStatus(bookId, status)
         notifyProgressChanged(bookId)
     }
 
@@ -200,7 +198,7 @@ class BooksRepository @Inject constructor(
     }
 
     suspend fun updatePersonalRating(bookId: Long, rating: Int) {
-        api.updatePersonalRating(bookId, RatingRequest(rating))
+        client().updatePersonalRating(bookId, rating)
     }
 
     // ── Audiobooks ────────────────────────────────────────────────────────

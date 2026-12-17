@@ -92,6 +92,17 @@ interface GrimmoryApi {
         @Query("size") size: Int = BROWSE_PAGE_SIZE,
     ): BrowsePage<ServerBook>
 
+    /** One book, on 3.6.0 and later. The description is left out unless asked for. */
+    @GET("books/{id}")
+    suspend fun serverBook(@Path("id") id: Long, @Query("withDescription") withDescription: Boolean = true): ServerBook
+
+    /** An unknown status is accepted and clears the book's current one, so only send names the server has. */
+    @POST("books/status")
+    suspend fun updateBookStatus(@Body body: BookStatusRequest): Response<Unit>
+
+    @PUT("books/personal-rating")
+    suspend fun updateBookRating(@Body body: BookRatingRequest): Response<Unit>
+
     @GET("app/books")
     suspend fun books(
         @Query("libraryId") libraryId: Long? = null,
@@ -290,3 +301,9 @@ data class StatusRequest(val status: String)
 
 @Serializable
 data class RatingRequest(val rating: Int)
+
+@Serializable
+data class BookStatusRequest(val bookIds: List<Long>, val status: String)
+
+@Serializable
+data class BookRatingRequest(val ids: List<Long>, val rating: Int)

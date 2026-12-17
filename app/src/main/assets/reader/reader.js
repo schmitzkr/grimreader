@@ -175,7 +175,64 @@
    */
   var anchor = null;
 
+  /*
+   * The first visible character of the page, as a CFI. epub.js measures in
+   * text with its leading whitespace trimmed but counts from the untrimmed
+   * start, so its own answer can be a space, or several characters, too
+   * early. Those sit at the end of the previous page, and going back to them
+   * showed that page instead of this one.
+   */
+  function pageStartCfi(loc) {
+    var cfi = loc.start.cfi;
+    try {
+      var m = rendition.manager;
+      var contents = rendition.getContents().filter(function (c) { return c.sectionIndex === loc.start.index; })[0];
+      var range = contents && contents.range(cfi);
+      var node = range && range.startContainer;
+      if (!horizontalMetrics(m) || !node || node.nodeType !== 3) return cfi;
+      var rtl = m.settings.direction === 'rtl';
+      var box = m.container.getBoundingClientRect(), frame = contents.window.frameElement.getBoundingClientRect();
+      var left = box.left - frame.left, right = left + box.width;
+      for (var i = range.startOffset; i < node.length; i++) {
+        if (/\s/.test(node.data.charAt(i))) continue;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        var r = range.getClientRects()[0];
+        if (!r || (rtl ? r.right > right + 1 : r.left < left - 1)) continue;
+        if (i === 0) return cfi;
+        range.collapse(true);
+        return contents.cfiFromRange(range);
+      }
+    } catch (e) { console.log('page start not adjusted: ' + ((e && e.message) || e)); }
+    return cfi;
+  }
+
+  /*
+   * A position on a space, saved by an older version or another reader, opens
+   * at the word after it: the space itself is laid out on the page before.
+   */
+  function skipSpaces(contents) {
+    var locationOf = contents.locationOf;
+    contents.locationOf = function (target, ignoreClass) {
+      try {
+        var range = String(target).indexOf('epubcfi(') === 0 ? contents.range(target) : null;
+        var node = range && range.startContainer;
+        if (node && node.nodeType === 3) {
+          var i = range.startOffset;
+          while (i < node.length && /\s/.test(node.data.charAt(i))) i++;
+          if (i > range.startOffset && i < node.length) {
+            range.setStart(node, i);
+            range.collapse(true);
+            target = contents.cfiFromRange(range);
+          }
+        }
+      } catch (e) { /* leave the position as it was given */ }
+      return locationOf.call(contents, target, ignoreClass);
+    };
+  }
+
   function relocated(loc) {
+    if (loc !== lastLoc) loc.start.cfi = pageStartCfi(loc);
     lastLoc = loc;
     if (quiet) return;
     if (!anchor) anchor = loc.start.cfi;
@@ -434,6 +491,7 @@
         this.setLineHeight(linePct || 100);
         rendition.on('relocated', relocated);
         rendition.hooks.content.register(attachGestures);
+        rendition.hooks.content.register(skipSpaces);
         book.ready.then(function () {
           spineCount = (book.spine && book.spine.spineItems && book.spine.spineItems.length) || 1;
           toc = flatten(book.navigation && book.navigation.toc, 0, []);

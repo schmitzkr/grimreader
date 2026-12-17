@@ -426,6 +426,25 @@
     }, { passive: true });
   }
 
+  /*
+   * EPUB chapters are XHTML whatever the file is called, but epub.js reads
+   * one named .html with the plain HTML parser. There an empty tag such as
+   * <a id="chap03"/> never closes and swallows the rest of the chapter, so
+   * every position in it differs from what other readers save for the same
+   * text. A file that is not well-formed XHTML is still read epub.js's way.
+   */
+  function readHtmlAsXhtml(b) {
+    var load = b.load;
+    b.load = function (path) {
+      if (!b.archived || !/\.html?$/i.test(path)) return load.call(b, path);
+      return b.archive.request(b.resolve(path), 'xhtml').then(function (doc) {
+        var root = doc && doc.documentElement;
+        var sound = root && root.namespaceURI === 'http://www.w3.org/1999/xhtml' && !doc.querySelector('parsererror');
+        return sound ? doc : load.call(b, path);
+      });
+    };
+  }
+
   function fail(e) { report('onError', String((e && e.message) || e)); }
 
   /*
@@ -484,6 +503,7 @@
       try {
         currentWidth = width || 0;
         book = ePub(url);
+        readHtmlAsXhtml(book);
         rendition = book.renderTo('viewer', {
           width: width || '100%', height: height || '100%', flow: 'paginated',
           spread: spreadFor(width || window.innerWidth), allowScriptedContent: false

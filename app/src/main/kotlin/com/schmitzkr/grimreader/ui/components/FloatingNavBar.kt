@@ -1,5 +1,7 @@
 package com.schmitzkr.grimreader.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -15,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,16 +58,21 @@ fun FloatingNavBar(
         modifier = modifier.padding(horizontal = 16.dp),
     ) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items.forEach { item ->
                 val selected = item.route == selectedRoute
+                val indicatorColor by animateColorAsState(
+                    targetValue = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                    animationSpec = tween(200),
+                    label = "Tab indicator",
+                )
                 Surface(
                     selected = selected,
                     onClick = { onSelect(item.route) },
                     shape = CircleShape,
-                    color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                    color = indicatorColor,
                     modifier = Modifier
                         .weight(1f)
                         .semantics {

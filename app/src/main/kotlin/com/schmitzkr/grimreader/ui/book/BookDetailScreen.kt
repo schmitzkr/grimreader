@@ -186,10 +186,14 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch { books.progressChanged.collect { if (it == bookId) load(quiet = true) } }
     }
 
-    fun coverUrl(book: Book) = downloads.localCoverUri(book.id) ?: books.coverUrl(book)
-    fun fallbackCoverUrl(book: Book) =
-        if (downloads.localCoverUri(book.id) != null) null
-        else if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+    fun coverUrl(book: Book): String =
+        if (!network.isOnline.value) downloads.localCoverUri(book.id) ?: books.coverUrl(book)
+        else books.coverUrl(book)
+
+    fun fallbackCoverUrl(book: Book): String? =
+        if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+
+    fun offlineCoverUrl(book: Book): String? = downloads.localCoverUri(book.id)
 
     fun load(quiet: Boolean = false) {
         // The Send button hangs on the user's permissions; a missed or stale fetch is retried with each page load.
@@ -198,12 +202,22 @@ class BookDetailViewModel @Inject constructor(
             downloads.awaitReady()
             val local = downloads.record(bookId)?.book
             if (local != null) {
-                // Show downloaded books immediately from disk; never stall on the server first.
-                val localPct = books.localProgressPercentage(bookId)
-                state.value = BookUiState.Ready(
-                    if (localPct != null) local.copy(readProgress = localPct) else local,
-                )
-                if (!network.isOnline.value) return@launch
+                // Show downloaded books immediately from disk only when nothing is on screen yet,
+                // so a quiet reload (e.g. after "Mark finished") never reverts to the download-time record.
+                if (state.value !is BookUiState.Ready) {
+                    val localPct = books.localProgressPercentage(bookId)
+                    state.value = BookUiState.Ready(
+                        if (localPct != null) local.copy(readProgress = localPct) else local,
+                    )
+                }
+                if (!network.isOnline.value) {
+                    val current = state.value
+                    if (current is BookUiState.Ready) {
+                        val localPct = books.localProgressPercentage(bookId)
+                        if (localPct != null) state.value = BookUiState.Ready(current.book.copy(readProgress = localPct))
+                    }
+                    return@launch
+                }
                 runCatching { books.book(bookId) }
                     .onSuccess { fresh ->
                         val merged = books.localProgressPercentage(bookId)
@@ -293,6 +307,7 @@ fun BookDetailScreen(
                         cornerRadius = 16,
                         showProgress = false,
                         fallbackUrl = vm.fallbackCoverUrl(book),
+                        offlineCoverUrl = vm.offlineCoverUrl(book),
                         downloaded = downloadStates[book.id]?.isDone == true,
                     )
                     Spacer(Modifier.height(20.dp))

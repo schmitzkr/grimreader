@@ -90,6 +90,7 @@ import coil3.size.Dimension
 import coil3.size.Size as CoilSize
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.PageFormat
+import com.schmitzkr.grimreader.core.model.PageProgress
 import android.net.Uri
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.ComicFit
@@ -97,6 +98,10 @@ import com.schmitzkr.grimreader.data.ComicOptionLevel
 import com.schmitzkr.grimreader.data.ComicOptions
 import com.schmitzkr.grimreader.data.comicSeriesKey
 import com.schmitzkr.grimreader.data.DownloadManager
+import com.schmitzkr.grimreader.data.ProgressLoad
+import com.schmitzkr.grimreader.data.ProgressSyncGate
+import com.schmitzkr.grimreader.data.RemoteProgress
+import com.schmitzkr.grimreader.data.RemoteResolution
 import com.schmitzkr.grimreader.data.SessionKind
 import com.schmitzkr.grimreader.data.SessionRepository
 import com.schmitzkr.grimreader.data.Settings
@@ -109,6 +114,7 @@ import com.schmitzkr.grimreader.core.series.canContinue
 import com.schmitzkr.grimreader.core.series.seriesNeighbours
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -175,6 +181,9 @@ class PageReaderViewModel @Inject constructor(
     private var pageNumbers: List<Int> = emptyList()
     private var saver: PageProgressSaver? = null
     private var pdf: PdfPages? = null
+    private var syncGate = ProgressSyncGate<Int>()
+    private var remoteProgressJob: Job? = null
+    private var openedIndex = 0
 
     private var fromStart = false
 
@@ -193,8 +202,13 @@ class PageReaderViewModel @Inject constructor(
 
     /** A slider jump: the pager follows through [jumpTo]. */
     val jumpTo = MutableStateFlow<Int?>(null)
-    fun jump(index: Int) { jumpTo.value = index }
+    fun jump(index: Int) { syncGate.markUserMoved(); jumpTo.value = index }
     fun jumped() { jumpTo.value = null }
+
+    private fun indexFor(progress: PageProgress?, pageCount: Int): Int = when (format) {
+        PageFormat.CBX -> progress?.let { pageNumbers.indexOf(it.page).takeIf { i -> i >= 0 } } ?: 0
+        PageFormat.PDF -> ((progress?.page ?: 1) - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    }
 
     private suspend fun load() {
         state.update { it.copy(loading = true, error = null) }
@@ -226,11 +240,22 @@ class PageReaderViewModel @Inject constructor(
                 PageFormat.PDF -> PageSource.Pdf(openPdf(book, local?.let { downloads.localBookFile(bookId) }))
             }
             if (format == PageFormat.PDF) pageNumbers = (1..source.count).toList()
-            val progress = runCatching { books.pageProgress(bookId, format, preferLocal = local != null) }.getOrNull()
-            val initial = if (fromStart) 0 else when (format) {
-                PageFormat.CBX -> progress?.let { pageNumbers.indexOf(it.page).takeIf { i -> i >= 0 } } ?: 0
-                PageFormat.PDF -> ((progress?.page ?: 1) - 1).coerceIn(0, (source.count - 1).coerceAtLeast(0))
+            remoteProgressJob?.cancel()
+            val progressLoad = if (fromStart) {
+                ProgressLoad(null)
+            } else {
+                runCatching {
+                    books.loadPageProgress(bookId, format, preferLocal = local != null, remoteScope = viewModelScope)
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    ProgressLoad(null)
+                }
             }
+            val progress = progressLoad.initial
+            val pendingRemote = progressLoad.pendingRemote
+            val initial = if (fromStart) 0 else indexFor(progress, source.count)
+            openedIndex = initial
+            syncGate = ProgressSyncGate(waitingForRemote = pendingRemote != null)
             saver = PageProgressSaver(
                 scope = viewModelScope,
                 pageCount = source.count,
@@ -240,6 +265,28 @@ class PageReaderViewModel @Inject constructor(
             )
             state.update {
                 it.copy(loading = false, title = book.title, source = source, initialIndex = initial, index = initial, rtl = rtl, webtoon = webtoon, fit = fit, trim = trim, seriesName = seriesName, optionsPerSeries = perSeries, night = night)
+            }
+            if (pendingRemote != null) {
+                remoteProgressJob = viewModelScope.launch {
+                    val remote = runCatching { pendingRemote.await() }.getOrElse {
+                        if (it is CancellationException) throw it
+                        RemoteProgress.Unreachable
+                    }
+                    val remoteIndex = when (remote) {
+                        is RemoteProgress.Found -> RemoteProgress.Found(indexFor(remote.value, source.count))
+                        RemoteProgress.None -> RemoteProgress.None
+                        RemoteProgress.Unreachable -> RemoteProgress.Unreachable
+                    }
+                    when (val res = syncGate.onRemoteResolved(remoteIndex, initial) { a, b -> a == b }) {
+                        is RemoteResolution.Jump -> {
+                            openedIndex = res.target
+                            state.update { it.copy(index = res.target) }
+                            jumpTo.value = res.target
+                        }
+                        is RemoteResolution.Flush -> saver?.pageChanged(res.value)
+                        RemoteResolution.Ready -> {}
+                    }
+                }
             }
             foreground()
             if (format == PageFormat.CBX) findSeriesNeighbours(book)
@@ -290,7 +337,8 @@ class PageReaderViewModel @Inject constructor(
 
     fun pageChanged(index: Int) {
         state.update { it.copy(index = index) }
-        saver?.pageChanged(index)
+        val isUserMove = index != openedIndex
+        if (syncGate.onPositionChanged(index, isUserMove)) saver?.pageChanged(index)
     }
 
     // ── Reading sessions: the screen is visible, or it is not ─────────────
@@ -305,6 +353,11 @@ class PageReaderViewModel @Inject constructor(
 
     fun background() {
         val s = saver ?: return
+        if (syncGate.waitingForRemote && syncGate.userMoved) {
+            remoteProgressJob?.cancel()
+            val toSave = syncGate.onStopOrExit(state.value.index)
+            if (toSave != null) viewModelScope.launch { s.saveNow(toSave) }
+        }
         val p = s.progressAt(state.value.index)
         sessions.end(SessionKind.READER, p.percentage, p.page.toString())
     }
@@ -351,11 +404,13 @@ class PageReaderViewModel @Inject constructor(
     fun exit(then: () -> Unit) {
         if (state.value.exiting) return
         state.update { it.copy(exiting = true) }
+        remoteProgressJob?.cancel()
         viewModelScope.launch {
             val s = saver
-            if (s != null && (state.value.source?.count ?: 0) > 0) s.saveNow(state.value.index)
+            val toSave = syncGate.onStopOrExit(state.value.index)
+            if (s != null && toSave != null && (state.value.source?.count ?: 0) > 0) s.saveNow(toSave)
             background()
-            books.notifyProgressChanged(bookId)
+            if (toSave != null) books.notifyProgressChanged(bookId)
             then()
         }
     }

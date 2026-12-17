@@ -7,8 +7,10 @@ import com.schmitzkr.grimreader.core.api.SessionStore
 import com.schmitzkr.grimreader.core.model.AuthTokens
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -19,6 +21,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** When a 401 is a real expiry and when it is not. */
@@ -171,5 +175,41 @@ class SessionExpiryTest {
         ok.close()
         assertEquals("fresh", store.current()?.accessToken)
         assertEquals(5, server.requestCount)
+    }
+
+    @Test
+    fun `resetBackoff and clearSession do not block while a refresh is in flight`() {
+        val refreshStarted = CountDownLatch(1)
+        val allowRefreshToFinish = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/v1/auth/refresh" -> {
+                    refreshStarted.countDown()
+                    allowRefreshToFinish.await(5, TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(503)
+                }
+                else -> MockResponse().setResponseCode(503)
+            }
+        }
+        val expired = Session("old", "refresh", expiresAt = Instant.now().minusSeconds(300))
+        val c = client(MemoryStore(expired))
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val requestFuture = pool.submit { c.get("/api/v1/books").close() }
+            assertTrue("refresh should have started", refreshStarted.await(5, TimeUnit.SECONDS))
+
+            // Both calls must complete immediately even though refreshBlocking holds refreshLock.
+            val clearFuture = pool.submit {
+                c.resetBackoff()
+                c.clearSession()
+            }
+            clearFuture.get(1, TimeUnit.SECONDS)
+
+            allowRefreshToFinish.countDown()
+            requestFuture.get(5, TimeUnit.SECONDS)
+        } finally {
+            allowRefreshToFinish.countDown()
+            pool.shutdownNow()
+        }
     }
 }

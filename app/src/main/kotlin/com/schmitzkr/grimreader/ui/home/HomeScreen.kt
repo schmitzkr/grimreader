@@ -56,6 +56,7 @@ import com.schmitzkr.grimreader.core.dashboard.scrollerTitle
 import com.schmitzkr.grimreader.core.dashboard.seriesToContinue
 import com.schmitzkr.grimreader.core.dashboard.sortBooks
 import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.core.model.DashboardConfig
 import com.schmitzkr.grimreader.core.model.DashboardScroller
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.BooksRepository
@@ -133,6 +134,7 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), downloads.downloadedIds())
 
     private var loadJob: Job? = null
+    private var lastDashboardConfig: DashboardConfig? = null
 
     init {
         viewModelScope.launch {
@@ -152,10 +154,14 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun coverUrl(book: Book) = downloads.localCoverUri(book.id) ?: books.coverUrl(book)
-    fun fallbackCoverUrl(book: Book) =
-        if (downloads.localCoverUri(book.id) != null) null
-        else if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+    fun coverUrl(book: Book): String =
+        if (!network.isOnline.value) downloads.localCoverUri(book.id) ?: books.coverUrl(book)
+        else books.coverUrl(book)
+
+    fun fallbackCoverUrl(book: Book): String? =
+        if (book.isAudiobook) books.fallbackCoverUrl(book) else null
+
+    fun offlineCoverUrl(book: Book): String? = downloads.localCoverUri(book.id)
 
     fun retry() = load(explicitRetry = true)
 
@@ -201,7 +207,13 @@ class HomeViewModel @Inject constructor(
                 }
             } else null
             try {
-                val config = auth.currentUser.value?.userSettings?.dashboardConfig ?: books.dashboardConfig()
+                val config = if (explicitRetry) {
+                    books.dashboardConfig().also { lastDashboardConfig = it }
+                } else {
+                    lastDashboardConfig
+                        ?: auth.currentUser.value?.userSettings?.dashboardConfig
+                        ?: books.dashboardConfig().also { lastDashboardConfig = it }
+                }
                 val scrollers = normalizeDashboard(config)
                 val results = coroutineScope {
                     scrollers.map { s -> async { loadRow(s) } }.map { it.await() }
@@ -338,6 +350,7 @@ fun HomeScreen(
                             coverUrl = vm.coverUrl(book),
                             onClick = { onOpenBook(book.id) },
                             fallbackUrl = vm.fallbackCoverUrl(book),
+                            offlineCoverUrl = vm.offlineCoverUrl(book),
                             downloaded = true,
                         )
                     }
@@ -407,6 +420,7 @@ fun HomeScreen(
                                         if (book.isAudiobook) (if (wide) 160.dp else 132.dp) else (if (wide) 136.dp else 112.dp),
                                     ),
                                     fallbackUrl = vm.fallbackCoverUrl(book),
+                                    offlineCoverUrl = vm.offlineCoverUrl(book),
                                     downloaded = book.id in downloadedIds,
                                 )
                             }

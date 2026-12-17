@@ -35,6 +35,7 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** What a session looks like at rest: the two tokens and when the access one dies. */
 data class Session(
@@ -128,9 +129,10 @@ class GrimmoryClient(
         explicitNulls = false
     }
 
+    private class RefreshCooldown(val untilNanos: Long, val cause: IOException?)
+
     private val refreshLock = Any()
-    private var refreshCooldownUntilNanos: Long = Long.MIN_VALUE
-    private var lastUnreachableCause: IOException? = null
+    private val refreshCooldown = AtomicReference<RefreshCooldown?>(null)
 
     /**
      * Talks to the refresh endpoint without interceptors, so a refresh cannot
@@ -381,9 +383,8 @@ class GrimmoryClient(
     /** Clears any refresh-failure cooldown so an explicit retry or restored network tries immediately. */
     fun resetBackoff() = clearRefreshCooldown()
 
-    private fun clearRefreshCooldown() = synchronized(refreshLock) {
-        refreshCooldownUntilNanos = Long.MIN_VALUE
-        lastUnreachableCause = null
+    private fun clearRefreshCooldown() {
+        refreshCooldown.set(null)
     }
 
     // ── Refresh ───────────────────────────────────────────────────────────
@@ -404,33 +405,29 @@ class GrimmoryClient(
         val latest = store.current()
         // Someone finished a refresh while we waited for the lock.
         if (latest != null && latest.accessToken != session.accessToken) return RefreshOutcome.Refreshed(latest)
-        if (allowCooldown && clockNanos() < refreshCooldownUntilNanos) {
-            val cause = lastUnreachableCause
-            return if (cause != null) RefreshOutcome.Unreachable(IOException("Server unreachable", cause))
+        val cooldown = refreshCooldown.get()
+        if (allowCooldown && cooldown != null && clockNanos() < cooldown.untilNanos) {
+            return if (cooldown.cause != null) RefreshOutcome.Unreachable(IOException("Server unreachable", cooldown.cause))
             else RefreshOutcome.Unavailable
         }
         val call = RefreshCall(bareClient, apiBase, json, session.refreshToken)
         when (val result = call.execute()) {
             is RefreshResult.Success -> {
-                refreshCooldownUntilNanos = Long.MIN_VALUE
-                lastUnreachableCause = null
+                refreshCooldown.set(null)
                 RefreshOutcome.Refreshed(result.tokens.toSession().also { store.replace(it) })
             }
             RefreshResult.Rejected -> {
-                refreshCooldownUntilNanos = Long.MIN_VALUE
-                lastUnreachableCause = null
+                refreshCooldown.set(null)
                 store.replace(null)
                 events.signalExpired()
                 RefreshOutcome.Unavailable
             }
             is RefreshResult.Unreachable -> {
-                refreshCooldownUntilNanos = clockNanos() + refreshCooldownNanos
-                lastUnreachableCause = result.cause
+                refreshCooldown.set(RefreshCooldown(clockNanos() + refreshCooldownNanos, result.cause))
                 RefreshOutcome.Unreachable(result.cause)
             }
             RefreshResult.Unavailable -> {
-                refreshCooldownUntilNanos = clockNanos() + refreshCooldownNanos
-                lastUnreachableCause = null
+                refreshCooldown.set(RefreshCooldown(clockNanos() + refreshCooldownNanos, null))
                 RefreshOutcome.Unavailable
             }
         }

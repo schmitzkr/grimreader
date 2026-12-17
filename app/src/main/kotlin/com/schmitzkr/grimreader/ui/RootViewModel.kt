@@ -45,4 +45,7 @@ class RootViewModel @Inject constructor(
     val theme: StateFlow<ThemeSettings> = combine(settings.themeMode, settings.accent, settings.oledBlack) { m, a, o ->
         ThemeSettings(m, Accent.byName(a), o)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettings())
+
+    val showDownloadsTab: StateFlow<Boolean> = settings.showDownloadsTab
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 }

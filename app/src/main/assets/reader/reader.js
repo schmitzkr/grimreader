@@ -200,6 +200,7 @@
   }
 
   function goNext() {
+    report('onUserMoved');
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
@@ -253,6 +254,7 @@
    * location, which can lag a turn behind or claim page 1 spuriously.
    */
   function goPrev() {
+    report('onUserMoved');
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
@@ -383,6 +385,9 @@
       if (selecting && !hasSelection(contents)) clearTimer = setTimeout(selectionCleared, 400);
     }, { passive: true });
     var startX = null, startY = null, startT = 0;
+    doc.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('a[href]')) report('onUserMoved');
+    }, true);
     doc.addEventListener('touchstart', function (e) {
       var t = e.changedTouches[0];
       startX = t.clientX; startY = t.clientY; startT = Date.now();

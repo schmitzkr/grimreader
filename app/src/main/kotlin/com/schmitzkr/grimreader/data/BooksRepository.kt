@@ -38,12 +38,15 @@ import java.io.IOException
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -55,9 +58,16 @@ val READABLE_FILE_TYPES = listOf("EPUB", "PDF", "CBX", "FB2", "MOBI", "AZW3")
 class BooksRepository @Inject constructor(
     private val clients: ClientHolder,
     private val progressStore: ProgressStore,
+    private val network: NetworkMonitor,
 ) {
     private fun client(): GrimmoryClient = clients.current()
     private val api get() = client().api
+
+    fun resetBackoff() {
+        clients.client.value?.resetBackoff()
+    }
+
+    suspend fun localProgressPercentage(bookId: Long): Double? = progressStore.percentageFor(bookId)
 
     /**
      * Emits a book id whenever its progress changed, so every screen showing
@@ -137,8 +147,16 @@ class BooksRepository @Inject constructor(
 
     suspend fun randomBooks(size: Int = 20, libraryId: Long? = null): List<Book> = api.randomBooks(size, libraryId)
 
-    suspend fun dashboardConfig(): DashboardConfig? =
-        runCatching { api.currentUser().userSettings?.dashboardConfig }.getOrNull()
+    suspend fun dashboardConfig(): DashboardConfig? = try {
+        api.currentUser().userSettings?.dashboardConfig
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        // Propagate transport failures so Home fails fast instead of firing every scroller against a dead server.
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     // ── Browse ────────────────────────────────────────────────────────────
 
@@ -218,8 +236,15 @@ class BooksRepository @Inject constructor(
 
     // ── EPUB ──────────────────────────────────────────────────────────────
 
-    suspend fun epubProgress(bookId: Long): EpubProgress? =
-        loadProgress(KIND_EPUB, bookId)?.let { parseEpubProgress(it, client().json) }
+    suspend fun loadEpubProgress(
+        bookId: Long,
+        preferLocal: Boolean = false,
+        remoteScope: CoroutineScope? = null,
+    ): ProgressLoad<EpubProgress> =
+        loadProgressWithRemote(KIND_EPUB, bookId, preferLocal, remoteScope) { parseEpubProgress(it, client().json) }
+
+    suspend fun epubProgress(bookId: Long, preferLocal: Boolean = false): EpubProgress? =
+        loadEpubProgress(bookId, preferLocal).initial
 
     suspend fun saveEpubProgress(bookId: Long, progress: EpubProgress, bookFileId: Long?) {
         progressStore.save(KIND_EPUB, bookId, epubProgressBody(progress, bookFileId, client().json))
@@ -230,8 +255,16 @@ class BooksRepository @Inject constructor(
 
     // ── Page readers (comics and PDFs) ────────────────────────────────────
 
-    suspend fun pageProgress(bookId: Long, format: PageFormat): PageProgress? =
-        loadProgress(format.name.lowercase(), bookId)?.let { parsePageProgress(it, format, client().json) }
+    suspend fun loadPageProgress(
+        bookId: Long,
+        format: PageFormat,
+        preferLocal: Boolean = false,
+        remoteScope: CoroutineScope? = null,
+    ): ProgressLoad<PageProgress> =
+        loadProgressWithRemote(format.name.lowercase(), bookId, preferLocal, remoteScope) { parsePageProgress(it, format, client().json) }
+
+    suspend fun pageProgress(bookId: Long, format: PageFormat, preferLocal: Boolean = false): PageProgress? =
+        loadPageProgress(bookId, format, preferLocal).initial
 
     /** Lands locally first; a server failure leaves it pending for retry rather than failing the caller. */
     suspend fun savePageProgress(bookId: Long, progress: PageProgress, format: PageFormat, bookFileId: Long?) {
@@ -242,24 +275,59 @@ class BooksRepository @Inject constructor(
      * The position to open at, per [resolveProgress]: a pending local save
      * first, else what the server says (a body, or nothing on its own 404, both
      * remembered for next time), else the remembered copy when offline.
-     * Every load also nudges the pending queue.
+     *
+     * When [preferLocal] is true and [remoteScope] is given, the remote check
+     * runs on [remoteScope] and is awaited for at most [LOCAL_PROGRESS_TIMEOUT_MS];
+     * if it is still running after that, the book opens at its local copy while
+     * [ProgressLoad.pendingRemote] lets the caller hold saves and jump once the
+     * server answers.
      */
-    private suspend fun loadProgress(kind: String, bookId: Long): JsonObject? {
+    private suspend fun <T> loadProgressWithRemote(
+        kind: String,
+        bookId: Long,
+        preferLocal: Boolean,
+        remoteScope: CoroutineScope?,
+        parse: (JsonObject) -> T?,
+    ): ProgressLoad<T> {
         val local = progressStore.get(kind, bookId)
-        progressStore.retryPendingLater()
-        if (local?.pending == true) return local.body
-        val server: ServerProgress = try {
-            val response = api.progress(bookId)
-            val answer = serverProgress(response)
-            if (answer == ServerProgress.Unreachable) throw HttpException(response)
-            progressStore.remember(kind, bookId, (answer as? ServerProgress.Found)?.body)
-            answer
-        } catch (e: HttpException) {
-            if (local == null) throw e else ServerProgress.Unreachable
-        } catch (e: IOException) {
-            if (local == null) throw e else ServerProgress.Unreachable
+        if (network.isOnline.value) progressStore.retryPendingLater()
+        if (local?.pending == true) return ProgressLoad(local.body.let(parse))
+        if (!network.isOnline.value) return ProgressLoad(local?.body?.let(parse))
+
+        if (!preferLocal || remoteScope == null) {
+            val server = fetchServerProgress(kind, bookId, throwIfNoLocal = local == null && !preferLocal)
+            return ProgressLoad(resolveProgress(local, server)?.let(parse))
         }
-        return resolveProgress(local, server)
+
+        val remoteDeferred: Deferred<RemoteProgress<T>> = remoteScope.async {
+            when (val server = fetchServerProgress(kind, bookId, throwIfNoLocal = false)) {
+                is ServerProgress.Found -> parse(server.body)?.let { RemoteProgress.Found(it) } ?: RemoteProgress.None
+                ServerProgress.None -> RemoteProgress.None
+                ServerProgress.Unreachable -> RemoteProgress.Unreachable
+            }
+        }
+        val settled = withTimeoutOrNull(LOCAL_PROGRESS_TIMEOUT_MS) { remoteDeferred.await() }
+        if (settled != null) {
+            val resolved = when (settled) {
+                is RemoteProgress.Found -> settled.value
+                RemoteProgress.None -> null
+                RemoteProgress.Unreachable -> local?.body?.let(parse)
+            }
+            return ProgressLoad(resolved)
+        }
+        return ProgressLoad(initial = local?.body?.let(parse), pendingRemote = remoteDeferred)
+    }
+
+    private suspend fun fetchServerProgress(kind: String, bookId: Long, throwIfNoLocal: Boolean): ServerProgress = try {
+        val response = api.progress(bookId)
+        val answer = serverProgress(response)
+        if (answer == ServerProgress.Unreachable) throw HttpException(response)
+        progressStore.remember(kind, bookId, (answer as? ServerProgress.Found)?.body)
+        answer
+    } catch (e: HttpException) {
+        if (throwIfNoLocal) throw e else ServerProgress.Unreachable
+    } catch (e: IOException) {
+        if (throwIfNoLocal) throw e else ServerProgress.Unreachable
     }
 
     /** The page numbers the server can render for a comic, in reading order. */
@@ -284,8 +352,15 @@ class BooksRepository @Inject constructor(
         }
     }
 
-    suspend fun audiobookProgress(bookId: Long): AudiobookProgress? =
-        loadProgress(KIND_AUDIOBOOK, bookId)?.let { parseAudiobookProgress(it, client().json) }
+    suspend fun loadAudiobookProgress(
+        bookId: Long,
+        preferLocal: Boolean = false,
+        remoteScope: CoroutineScope? = null,
+    ): ProgressLoad<AudiobookProgress> =
+        loadProgressWithRemote(KIND_AUDIOBOOK, bookId, preferLocal, remoteScope) { parseAudiobookProgress(it, client().json) }
+
+    suspend fun audiobookProgress(bookId: Long, preferLocal: Boolean = false): AudiobookProgress? =
+        loadAudiobookProgress(bookId, preferLocal).initial
 
     /** Lands locally first; a server failure leaves it pending for retry rather than failing the caller. */
     suspend fun saveAudiobookProgress(bookId: Long, progress: AudiobookProgress, bookFileId: Long?) {
@@ -303,10 +378,11 @@ class BooksRepository @Inject constructor(
      * its audio carries square art of its own. Unreachable: [coverUrl].
      */
     suspend fun listeningCoverUrl(book: Book): String {
+        if (!network.isOnline.value) return coverUrl(book)
         val c = client()
         val audio = c.coverUrl(book.id, audiobook = true, book.coverVersion)
         val found = try {
-            c.exists(audio)
+            withTimeoutOrNull(LOCAL_PROGRESS_TIMEOUT_MS) { c.exists(audio) } ?: return coverUrl(book)
         } catch (e: IOException) {
             return coverUrl(book)
         }
@@ -318,6 +394,7 @@ class BooksRepository @Inject constructor(
     companion object {
         const val KIND_AUDIOBOOK = "audiobook"
         const val KIND_EPUB = "epub"
+        private const val LOCAL_PROGRESS_TIMEOUT_MS = 1_500L
     }
 }
 

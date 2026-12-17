@@ -34,7 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,12 +84,16 @@ fun BookCover(
     cornerRadius: Int = 12,
     showProgress: Boolean = true,
     fallbackUrl: String? = null,
+    offlineCoverUrl: String? = null,
     downloaded: Boolean = false,
 ) {
     val shape = RoundedCornerShape(cornerRadius.dp)
-    // An audiobook's own art may not exist on the server; fall back to the
-    // book cover once the first request fails.
-    var useFallback by remember(coverUrl) { mutableStateOf(false) }
+    // Try the primary URL, then an audiobook's plain book cover if any, then
+    // the downloaded local copy if the remote requests fail.
+    val urls = remember(coverUrl, fallbackUrl, offlineCoverUrl) {
+        listOfNotNull(coverUrl, fallbackUrl, offlineCoverUrl).distinct()
+    }
+    var index by remember(urls) { mutableIntStateOf(0) }
     Box(
         modifier
             .aspectRatio(book.coverAspectRatio)
@@ -97,10 +101,10 @@ fun BookCover(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         AsyncImage(
-            model = if (useFallback && fallbackUrl != null) fallbackUrl else coverUrl,
+            model = urls[index],
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            onError = { if (fallbackUrl != null && !useFallback) useFallback = true },
+            onError = { if (index + 1 < urls.size) index++ },
             modifier = Modifier.fillMaxSize(),
         )
         if (downloaded) Box(
@@ -147,6 +151,7 @@ fun BookTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fallbackUrl: String? = null,
+    offlineCoverUrl: String? = null,
     downloaded: Boolean = false,
 ) {
     val progress = book.normalizedReadProgress
@@ -159,7 +164,7 @@ fun BookTile(
             .clickable(onClick = onClick, role = Role.Button)
             .semantics(mergeDescendants = true) { if (state.isNotEmpty()) stateDescription = state },
     ) {
-        BookCover(book, coverUrl, Modifier.fillMaxWidth(), fallbackUrl = fallbackUrl, downloaded = downloaded)
+        BookCover(book, coverUrl, Modifier.fillMaxWidth(), fallbackUrl = fallbackUrl, offlineCoverUrl = offlineCoverUrl, downloaded = downloaded)
         Spacer(Modifier.height(6.dp))
         Text(
             book.title,
@@ -189,6 +194,7 @@ fun BookGrid(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     fallbackUrl: ((Book) -> String?)? = null,
+    offlineCoverUrl: ((Book) -> String?)? = null,
     downloadedIds: Set<Long> = emptySet(),
 ) {
     LazyVerticalGrid(
@@ -199,7 +205,14 @@ fun BookGrid(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(books, key = { it.id }) { book ->
-            BookTile(book, coverUrl(book), onClick = { onOpen(book.id) }, fallbackUrl = fallbackUrl?.invoke(book), downloaded = book.id in downloadedIds)
+            BookTile(
+                book,
+                coverUrl(book),
+                onClick = { onOpen(book.id) },
+                fallbackUrl = fallbackUrl?.invoke(book),
+                offlineCoverUrl = offlineCoverUrl?.invoke(book),
+                downloaded = book.id in downloadedIds,
+            )
         }
     }
 }
@@ -277,7 +290,13 @@ fun EmptyState(message: String, modifier: Modifier = Modifier, icon: ImageVector
 }
 
 @Composable
-fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun ErrorState(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -286,6 +305,10 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
         Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Button(onClick = onRetry) { Text("Retry") }
+        if (secondaryLabel != null && onSecondary != null) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedButton(onClick = onSecondary) { Text(secondaryLabel) }
+        }
     }
 }
 

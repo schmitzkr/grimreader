@@ -128,6 +128,10 @@ interface GrimmoryApi {
     @GET("books/{id}")
     suspend fun serverBook(@Path("id") id: Long, @Query("withDescription") withDescription: Boolean = true): ServerBook
 
+    /** The same answer unparsed, for the ebook position `app/books/{id}/progress` leaves out. */
+    @GET("books/{id}")
+    suspend fun serverBookJson(@Path("id") id: Long): JsonObject
+
     /** Read through [GrimmoryClient.recommendedBooks]: the shape depends on the server's version. [limit] is 25 at most. */
     @GET("books/{id}/recommendations")
     suspend fun recommendations(@Path("id") id: Long, @Query("limit") limit: Int = 25): List<JsonObject>

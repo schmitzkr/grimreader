@@ -239,6 +239,80 @@
     report('onRelocated', loc.start.cfi, percentageFor(loc), chapterFor(loc), !!loc.atEnd, pageLabelFor(loc));
   }
 
+  /*
+   * A place from a device that has no CFI to give, such as a Kobo: the
+   * chapter's file and how far into it, or only how far into the book. It
+   * is turned into the CFI nearest to that and opened like a saved one.
+   */
+  function decoded(path) {
+    path = String(path || '').split('#')[0];
+    try { path = decodeURIComponent(path); } catch (e) { /* a literal % in the name */ }
+    return path.replace(/^\/+/, '');
+  }
+
+  /* The server names files from the top of the archive, the book from its own folder. */
+  function sectionFor(href) {
+    var want = decoded(href), best = null, length = 0;
+    if (!want) return null;
+    book.spine.spineItems.forEach(function (s) {
+      var name = decoded(s.href);
+      if ((want === name || want.slice(-name.length - 1) === '/' + name) && name.length > length) { best = s; length = name.length; }
+    });
+    return best;
+  }
+
+  /* The CFI of the character that far (0-1) through a section's text. */
+  function cfiWithin(section, fraction) {
+    return section.load(book.load.bind(book)).then(function () {
+      var doc = section.document, body = doc.body || doc.getElementsByTagName('body')[0];
+      var walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT), nodes = [], total = 0, n;
+      while ((n = walker.nextNode())) if (/\S/.test(n.data)) { nodes.push(n); total += n.length; }
+      var left = Math.floor(total * Math.max(0, Math.min(1, fraction)));
+      for (var i = 0; i < nodes.length; i++) {
+        if (left < nodes[i].length || i === nodes.length - 1) {
+          var range = doc.createRange();
+          range.setStart(nodes[i], Math.min(left, nodes[i].length - 1));
+          range.collapse(true);
+          return section.cfiFromRange(range);
+        }
+        left -= nodes[i].length;
+      }
+      return section.href; // a chapter of pictures has no text to count
+    });
+  }
+
+  /* The place still to be corrected once the book's length is known; dropped when the reader moves. */
+  var roughPlace = null;
+
+  function showPlace(place) {
+    return book.ready.then(function () {
+      var items = book.spine.spineItems, section = sectionFor(place.href), fraction = (place.chapterPct || 0) / 100;
+      var rough = !section || place.chapterPct == null;
+      if (!section) {
+        var at = Math.max(0, Math.min(1, place.pct / 100)) * items.length;
+        section = items[Math.min(items.length - 1, Math.floor(at))];
+        fraction = at - section.index;
+      }
+      return cfiWithin(section, fraction).then(function (target) {
+        anchor = target.indexOf('epubcfi(') === 0 ? target : null;
+        roughPlace = rough ? { pct: place.pct, section: sectionFor(place.href), anchor: anchor } : null;
+        return rendition.display(target);
+      });
+    }).then(correctPlace);
+  }
+
+  /* With the book's length known, a percentage of the book says where; a known chapter is never left for it. */
+  function correctPlace() {
+    var place = roughPlace;
+    if (!place || !locationsReady) return;
+    roughPlace = null;
+    if (!anchor || anchor !== place.anchor) return; // the reader has moved since
+    var cfi = book.locations.cfiFromPercentage(Math.max(0, Math.min(1, place.pct / 100)));
+    if (!cfi || (place.section && book.spine.get(cfi) !== place.section)) return;
+    anchor = cfi;
+    return rendition.display(cfi);
+  }
+
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   /*
@@ -566,7 +640,7 @@
      * be trusted here. '100%' is kept as a fallback only for a caller that
      * doesn't have a measured size yet.
      */
-    open: function (url, cfi, theme, fontPct, font, linePct, width, height) {
+    open: function (url, cfi, theme, fontPct, font, linePct, width, height, place) {
       /* Everything up to the two promise chains below runs synchronously; an
        * exception anywhere in here used to abort open() with nothing ever
        * reported to Android (onReady/onError are both wired up inside this
@@ -622,8 +696,10 @@
            * every drag frame of the position slider. */
           report('onLocationsReady', book.locations.total + 1);
           if (lastLoc) relocated(lastLoc);
+          return correctPlace();
         }).catch(fail);
-        var first = cfi ? rendition.display(cfi).catch(function () { anchor = null; return rendition.display(); }) : rendition.display();
+        var fromStart = function () { anchor = null; return rendition.display(); };
+        var first = cfi ? rendition.display(cfi).catch(fromStart) : place ? showPlace(place).catch(fromStart) : rendition.display();
         first.then(function () {
           logViewerState('after-display');
         }).catch(fail);
@@ -668,6 +744,9 @@
       if (!rendition) return;
       anchor = String(target).indexOf('epubcfi(') === 0 ? target : null;
       rendition.display(target).catch(fail);
+    },
+    displayPlace: function (place) {
+      if (rendition) showPlace(place).catch(fail);
     },
     setHighlights: function (list) {
       highlights = list || [];

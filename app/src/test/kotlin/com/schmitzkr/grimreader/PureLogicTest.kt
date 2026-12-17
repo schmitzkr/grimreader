@@ -6,6 +6,7 @@ import com.schmitzkr.grimreader.playback.autoRewindFor
 import com.schmitzkr.grimreader.playback.bookIdOf
 import com.schmitzkr.grimreader.playback.bookMediaId
 import com.schmitzkr.grimreader.playback.libraryIdOf
+import com.schmitzkr.grimreader.playback.pageOf
 import com.schmitzkr.grimreader.ui.formatClock
 import com.schmitzkr.grimreader.ui.formatShort
 import com.schmitzkr.grimreader.ui.formatSpeed
@@ -46,7 +47,7 @@ class PureLogicTest {
     @Test
     fun `unread counts include books the status facet never saw`() {
         val counts = statusCounts(
-            fileTypes = listOf(CountedOption("AUDIOBOOK", 10), CountedOption("EPUB", 10)),
+            total = 20,
             readStatuses = listOf(
                 CountedOption("READING", 3),
                 CountedOption("READ", 2),
@@ -59,6 +60,29 @@ class PureLogicTest {
         assertEquals(2, counts[StatusFilter.FINISHED])
         assertEquals(14, counts[StatusFilter.UNREAD])
         assertFalse(counts.values.any { it < 0 })
+    }
+
+    @Test
+    fun `unread counts include the books a server counts as UNSET`() {
+        val untouched = statusCounts(total = 17, readStatuses = listOf(CountedOption("UNSET", 17)))
+        assertEquals(17, untouched[StatusFilter.UNREAD])
+
+        val mixed = statusCounts(
+            total = 16,
+            readStatuses = listOf(CountedOption("UNSET", 5), CountedOption("READING", 6), CountedOption("READ", 3)),
+        )
+        assertEquals(16, mixed[StatusFilter.ALL])
+        assertEquals(7, mixed[StatusFilter.UNREAD])
+    }
+
+    @Test
+    fun `browse lists are cut to the page asked for`() {
+        val items = (1..7).toList()
+        assertEquals(items, pageOf(items, 0, Int.MAX_VALUE))
+        assertEquals(listOf(4, 5, 6), pageOf(items, 1, 3))
+        assertEquals(listOf(7), pageOf(items, 2, 3))
+        assertEquals(emptyList<Int>(), pageOf(items, 3, 3))
+        assertEquals(emptyList<Int>(), pageOf(items, 1, Int.MAX_VALUE))
     }
 
     @Test

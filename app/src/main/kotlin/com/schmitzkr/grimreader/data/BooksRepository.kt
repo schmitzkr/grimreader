@@ -100,21 +100,25 @@ class BooksRepository @Inject constructor(
         }.awaitAll()
     }
 
+    /** Every book of a library; [onFirstPage] gets the start of a long one while the rest is fetched. */
     suspend fun libraryBooks(
         libraryId: Long,
         sort: String? = null,
         dir: String? = null,
         fileTypes: List<String>? = null,
         statuses: List<String>? = null,
-        author: String? = null,
-    ): List<Book> = api.books(
+        onFirstPage: (List<Book>) -> Unit = {},
+    ): List<Book> = client().allBooks(
         libraryId = libraryId,
         sort = sort,
         dir = dir,
-        authors = author?.let { listOf(it) },
         fileType = fileTypes?.joinToString(","),
         status = statuses?.joinToString(","),
-    ).content
+        onFirstPage = onFirstPage,
+    )
+
+    /** How many books a library holds, each counted once whatever its formats. */
+    suspend fun libraryBookCount(libraryId: Long): Int = api.books(libraryId = libraryId, size = 1).totalElements.toInt()
 
     suspend fun filterOptions(libraryId: Long): FilterOptions = api.filterOptions(libraryId)
 
@@ -134,17 +138,17 @@ class BooksRepository @Inject constructor(
     suspend fun continueReading(limit: Int = 20): List<Book> =
         inProgressOrder(inProgress(READABLE_FILE_TYPES), limit)
 
-    private suspend fun inProgress(fileTypes: List<String>): List<Book> = api.books(
+    private suspend fun inProgress(fileTypes: List<String>): List<Book> = client().allBooks(
         status = "READING,RE_READING",
         fileType = fileTypes.joinToString(","),
-        page = 0,
-        size = 50,
-    ).content
+        sort = "title",
+        dir = "asc",
+    )
 
     suspend fun recentlyAdded(limit: Int = 20): List<Book> = api.recentlyAdded(limit)
 
     /** Books marked read; the order is applied client-side from lastReadTime. */
-    suspend fun finishedBooks(size: Int = 100): List<Book> = api.books(status = "READ", page = 0, size = size).content
+    suspend fun finishedBooks(): List<Book> = client().allBooks(status = "READ", sort = "title", dir = "asc")
 
     suspend fun randomBooks(size: Int = 20, libraryId: Long? = null): List<Book> = api.randomBooks(size, libraryId)
 
@@ -161,26 +165,18 @@ class BooksRepository @Inject constructor(
 
     // ── Browse ────────────────────────────────────────────────────────────
 
-    suspend fun series(): List<Series> = api.series().content
-    suspend fun seriesBooks(name: String): List<Book> = api.seriesBooks(name).content
-
-    /** Every book of a series, through as many pages as it takes: a long manga or webtoon runs past one. */
-    suspend fun allSeriesBooks(name: String): List<Book> {
-        val all = mutableListOf<Book>()
-        for (page in 0 until SERIES_MAX_PAGES) {
-            val r = api.seriesBooks(name, page = page, size = SERIES_PAGE)
-            all += r.content
-            if (r.content.size < SERIES_PAGE || (r.totalElements > 0 && all.size >= r.totalElements)) break
-        }
-        return all
-    }
-    suspend fun authors(): List<Author> = api.authors().content
+    suspend fun series(): List<Series> = client().allSeries()
+    suspend fun seriesBooks(name: String): List<Book> = client().allSeriesBooks(name)
+    suspend fun authors(): List<Author> = client().allAuthors()
     suspend fun author(id: Long): Author = api.author(id)
-    suspend fun booksByAuthor(name: String): List<Book> = api.books(authors = listOf(name), sort = "title", dir = "asc").content
+    suspend fun booksByAuthor(name: String): List<Book> = client().allBooks(authors = listOf(name), sort = "title", dir = "asc")
     suspend fun shelves(): List<Shelf> = api.shelves()
-    suspend fun shelfBooks(shelfId: Long): List<Book> = api.books(shelfId = shelfId, sort = "title", dir = "asc").content
+    suspend fun shelfBooks(shelfId: Long): List<Book> = client().allBooks(shelfId = shelfId, sort = "title", dir = "asc")
     suspend fun magicShelves(): List<MagicShelf> = api.magicShelves()
-    suspend fun magicShelfBooks(id: Long, size: Int = 100): List<Book> = api.magicShelfBooks(id, size = size).content
+    suspend fun magicShelfBooks(id: Long): List<Book> = client().allMagicShelfBooks(id)
+
+    /** The newest books of a magic shelf, 50 at most: enough for a row on Home. */
+    suspend fun magicShelfSample(id: Long, size: Int): List<Book> = api.magicShelfBooks(id, size = size).content
 
     fun authorPhotoUrl(authorId: Long): String = client().authorPhotoUrl(authorId)
 
@@ -408,7 +404,3 @@ class BooksRepository @Inject constructor(
         private const val LOCAL_PROGRESS_TIMEOUT_MS = 1_500L
     }
 }
-
-private const val SERIES_PAGE = 100
-/** Bounds a series fetch at 5000 books, should the server never report its total. */
-private const val SERIES_MAX_PAGES = 50

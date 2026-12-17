@@ -30,6 +30,13 @@ fun bookIdOf(mediaId: String?): Long? =
 fun libraryIdOf(mediaId: String?): Long? =
     mediaId?.takeIf { it.startsWith("library:") }?.substringAfter("library:")?.toLongOrNull()
 
+/** One page of a browse list; a browser that wants everything asks for `Int.MAX_VALUE` at once. */
+fun <T> pageOf(items: List<T>, page: Int, pageSize: Int): List<T> {
+    val from = page.toLong() * pageSize
+    if (page < 0 || pageSize < 1 || from >= items.size) return emptyList()
+    return items.subList(from.toInt(), minOf(from + pageSize, items.size.toLong()).toInt())
+}
+
 object Extras {
     const val BOOK_ID = "bookId"
     const val TRACK_INDEX = "trackIndex"

@@ -331,7 +331,7 @@ class PageReaderViewModel @Inject constructor(
         val name = book.seriesName?.takeIf { it.isNotBlank() && book.seriesNumber != null } ?: return
         viewModelScope.launch {
             val inSeries = try {
-                books.allSeriesBooks(name)
+                books.seriesBooks(name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

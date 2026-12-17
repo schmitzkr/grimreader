@@ -213,6 +213,7 @@ data class Series(
     val bookCount: Int,
     val authors: List<String> = emptyList(),
     val booksRead: Int = 0,
+    val latestAddedOn: String? = null,
     val coverBooks: List<SeriesCoverBook> = emptyList(),
 )
 

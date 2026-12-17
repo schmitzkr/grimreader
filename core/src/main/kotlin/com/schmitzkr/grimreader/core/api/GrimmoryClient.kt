@@ -1,6 +1,10 @@
 package com.schmitzkr.grimreader.core.api
 
+import com.schmitzkr.grimreader.core.model.Author
 import com.schmitzkr.grimreader.core.model.AuthTokens
+import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.core.model.PageResponse
+import com.schmitzkr.grimreader.core.model.Series
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -212,6 +216,71 @@ class GrimmoryClient(
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(GrimmoryApi::class.java)
+
+    // ── Whole lists ───────────────────────────────────────────────────────
+
+    /**
+     * Every book matching the filters, however many pages that takes; see
+     * [completeList]. [onFirstPage] gets the start of a long list early.
+     *
+     * A [status] that takes in `UNSET` is applied here, not by the server:
+     * its filter leaves out a book whose status was cleared, though it sends
+     * that book without a status like any other nobody opened.
+     */
+    suspend fun allBooks(
+        libraryId: Long? = null,
+        sort: String? = null,
+        dir: String? = null,
+        authors: List<String>? = null,
+        fileType: String? = null,
+        status: String? = null,
+        shelfId: Long? = null,
+        onFirstPage: (List<Book>) -> Unit = {},
+    ): List<Book> {
+        val wanted = status?.split(",")?.takeIf { UNSET_STATUS in it }
+        val serverStatus = status.takeIf { wanted == null }
+        fun matching(books: List<Book>) =
+            if (wanted == null) books else books.filter { (it.readStatus ?: UNSET_STATUS) in wanted }
+        fun inOrder(sort: String?, dir: String?): suspend (Int) -> PageResponse<Book> = { page ->
+            api.books(libraryId, page, APP_PAGE_SIZE, sort, dir, authors, fileType, serverStatus, shelfId)
+        }
+        val asked = inOrder(sort, dir)
+        val walks = if (sort == "title") listOf(asked, inOrder("addedon", "desc")) else listOf(inOrder("title", "asc"), asked)
+        val all = completeList(Book::id, bookOrder(sort, dir), asked, walks) { first ->
+            // With none in it, the start would read as an empty list.
+            matching(first).takeIf { it.isNotEmpty() }?.let(onFirstPage)
+        }
+        return matching(all)
+    }
+
+    suspend fun allSeriesBooks(name: String): List<Book> {
+        fun inOrder(sort: String?): suspend (Int) -> PageResponse<Book> = { page ->
+            api.seriesBooks(name, page, sort = sort, dir = sort?.let { "asc" })
+        }
+        // By number, the server's default.
+        val asked = inOrder(null)
+        return completeList(Book::id, seriesBookOrder, asked, listOf(asked, inOrder("title")))
+    }
+
+    suspend fun allMagicShelfBooks(id: Long): List<Book> {
+        val asked: suspend (Int) -> PageResponse<Book> = { page -> api.magicShelfBooks(id, page) }
+        // The shelf's own route cannot be sorted.
+        val byTitle: suspend (Int) -> PageResponse<Book> = { page ->
+            api.books(magicShelfId = id, page = page, sort = "title", dir = "asc")
+        }
+        return completeList(Book::id, bookOrder(null, null), asked, listOf(byTitle, asked))
+    }
+
+    suspend fun allSeries(): List<Series> {
+        val asked: suspend (Int) -> PageResponse<Series> = { page -> api.series(page) }
+        val byName: suspend (Int) -> PageResponse<Series> = { page -> api.series(page, sort = "name", dir = "asc") }
+        return completeList(Series::seriesName, newestSeriesFirst, asked, listOf(byName, asked))
+    }
+
+    suspend fun allAuthors(): List<Author> {
+        val asked: suspend (Int) -> PageResponse<Author> = { page -> api.authors(page) }
+        return completeList(Author::id, compareBy { it.name.lowercase() }, asked, listOf(asked))
+    }
 
     /** Headers for loaders outside Retrofit (cover images, the audio player). */
     fun authHeaders(): Map<String, String> =

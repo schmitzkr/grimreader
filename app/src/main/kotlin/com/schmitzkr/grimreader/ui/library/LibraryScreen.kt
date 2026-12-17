@@ -44,6 +44,7 @@ import com.schmitzkr.grimreader.data.DownloadManager
 import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.data.Settings
 import androidx.compose.material.icons.rounded.DownloadDone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -85,19 +86,18 @@ enum class StatusFilter(val label: String, val statuses: List<String>?) {
 }
 
 /**
- * Counts for the status pills. The server's facet only counts books with a
- * progress row, so Unread is the explicit UNREAD entries plus every book
- * the facet never saw.
+ * Counts for the status pills, out of [total] books. Unread takes in every
+ * book the server's facet never saw: servers differ in whether they count
+ * a book nobody opened as `UNSET` or leave it out.
  */
-fun statusCounts(fileTypes: List<CountedOption>, readStatuses: List<CountedOption>): Map<StatusFilter, Int> {
-    val total = fileTypes.sumOf { it.count }
+fun statusCounts(total: Int, readStatuses: List<CountedOption>): Map<StatusFilter, Int> {
     val counted = readStatuses.sumOf { it.count }
     fun of(names: List<String>) = readStatuses.filter { it.name in names }.sumOf { it.count }
     val untracked = (total - counted).coerceIn(0, total)
     return mapOf(
         StatusFilter.ALL to total,
         StatusFilter.IN_PROGRESS to of(StatusFilter.IN_PROGRESS.statuses!!),
-        StatusFilter.UNREAD to of(listOf("UNREAD")) + untracked,
+        StatusFilter.UNREAD to of(StatusFilter.UNREAD.statuses!!) + untracked,
         StatusFilter.FINISHED to of(StatusFilter.FINISHED.statuses!!),
     )
 }
@@ -147,11 +147,14 @@ class LibraryViewModel @Inject constructor(
         }
         viewModelScope.launch {
             runCatching { books.filterOptions(libraryId) }.onSuccess { options ->
+                // The file types count a book once per format it comes in.
+                val total = runCatching { books.libraryBookCount(libraryId) }
+                    .getOrElse { options.fileTypes.sumOf { o -> o.count } }
                 state.update {
                     it.copy(
-                        statusCounts = statusCounts(options.fileTypes, options.readStatuses),
+                        statusCounts = statusCounts(total, options.readStatuses),
                         typeCounts = TypeFilter.entries.associateWith { t ->
-                            if (t.fileTypes == null) options.fileTypes.sumOf { o -> o.count }
+                            if (t.fileTypes == null) total
                             else options.fileTypes.filter { o -> o.name in t.fileTypes }.sumOf { o -> o.count }
                         },
                     )
@@ -210,16 +213,22 @@ class LibraryViewModel @Inject constructor(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             if (!quiet) state.update { it.copy(loading = true, error = null) }
-            runCatching {
-                books.libraryBooks(
+            try {
+                val list = books.libraryBooks(
                     libraryId,
                     sort = s.sort.sort,
                     dir = s.sort.dir,
                     fileTypes = s.type.fileTypes,
                     statuses = s.status.statuses,
+                    // A quiet reload has the whole list on screen already.
+                    onFirstPage = { first -> if (!quiet) state.update { it.copy(loading = false, books = first) } },
                 )
-            }.onSuccess { list -> state.update { it.copy(loading = false, refreshing = false, books = list) } }
-                .onFailure { e -> state.update { it.copy(loading = false, refreshing = false, error = friendlyError(e)) } }
+                state.update { it.copy(loading = false, refreshing = false, error = null, books = list) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.update { it.copy(loading = false, refreshing = false, error = friendlyError(e)) }
+            }
         }
     }
 }

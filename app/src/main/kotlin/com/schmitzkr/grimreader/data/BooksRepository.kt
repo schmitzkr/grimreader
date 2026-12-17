@@ -38,12 +38,9 @@ import kotlinx.serialization.json.buildJsonObject
 import java.io.IOException
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -85,19 +82,14 @@ class BooksRepository @Inject constructor(
 
     /**
      * Libraries with a real book count. The server's list endpoint leaves
-     * `bookCount` at zero, so each library missing one is counted through
-     * the paged books endpoint (one page of one, only the total is read),
-     * all in parallel. A count that fails stays at zero rather than
-     * failing the list.
+     * `bookCount` at zero, so each library missing one is counted
+     * separately. A count that fails stays at zero rather than failing the
+     * list.
      */
-    suspend fun librariesWithCounts(): List<Library> = coroutineScope {
-        libraries().map { library ->
-            if (library.bookCount > 0) CompletableDeferred(library)
-            else async {
-                val total = runCatching { api.books(libraryId = library.id, page = 0, size = 1).totalElements }.getOrDefault(0L)
-                library.copy(bookCount = total.toInt())
-            }
-        }.awaitAll()
+    suspend fun librariesWithCounts(): List<Library> {
+        val libraries = libraries()
+        val counts = client().libraryBookCounts(libraries.filter { it.bookCount <= 0 }.map { it.id })
+        return libraries.map { library -> counts[library.id]?.let { library.copy(bookCount = it.toInt()) } ?: library }
     }
 
     /** Every book of a library; [onFirstPage] gets the start of a long one while the rest is fetched. */

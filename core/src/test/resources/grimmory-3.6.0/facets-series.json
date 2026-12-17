@@ -1,0 +1,75 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "href": "/api/v1/books/facets/series?page=0&size=5",
+      "type": "application/json"
+    },
+    {
+      "rel": "next",
+      "href": "/api/v1/books/facets/series?page=1&size=5",
+      "type": "application/json"
+    }
+  ],
+  "facets": [
+    {
+      "metadata": {
+        "rel": "facet",
+        "key": "series",
+        "title": "Series"
+      },
+      "links": [
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=series%3ALong+Run",
+          "type": "application/json",
+          "title": "Long Run",
+          "value": "Long Run",
+          "properties": {
+            "numberOfItems": 110
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=series%3ARed%2C+White+and+Blue",
+          "type": "application/json",
+          "title": "Red, White and Blue",
+          "value": "Red, White and Blue",
+          "properties": {
+            "numberOfItems": 4
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=series%3AComic+Run",
+          "type": "application/json",
+          "title": "Comic Run",
+          "value": "Comic Run",
+          "properties": {
+            "numberOfItems": 3
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=series%3ASaga%3A+Part+One",
+          "type": "application/json",
+          "title": "Saga: Part One",
+          "value": "Saga: Part One",
+          "properties": {
+            "numberOfItems": 2
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=series%3AR%26D+%2B+50%25+%2F+C%23",
+          "type": "application/json",
+          "title": "R&D + 50% / C#",
+          "value": "R&D + 50% / C#",
+          "properties": {
+            "numberOfItems": 1
+          }
+        }
+      ]
+    }
+  ]
+}

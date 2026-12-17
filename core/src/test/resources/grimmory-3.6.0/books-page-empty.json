@@ -1,0 +1,27 @@
+{
+  "content": [],
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 0,
+    "totalPages": 0,
+    "cursor": "eyJvIjowLCJsIjoyMCwiZiI6IjcyMzY3NTBhOWZjZiIsInIiOjM0NX0"
+  },
+  "links": [
+    {
+      "rel": "facet",
+      "href": "/api/v1/books/facets?facet=library%3A999",
+      "type": "application/json"
+    },
+    {
+      "rel": "self",
+      "href": "/api/v1/books/page?facet=library%3A999&cursor=eyJvIjowLCJsIjoyMCwiZiI6IjcyMzY3NTBhOWZjZiIsInIiOjM0NX0",
+      "type": "application/json"
+    },
+    {
+      "rel": "first",
+      "href": "/api/v1/books/page?facet=library%3A999&cursor=eyJvIjowLCJsIjoyMCwiZiI6IjcyMzY3NTBhOWZjZiIsInIiOjM0NX0",
+      "type": "application/json"
+    }
+  ]
+}

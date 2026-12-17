@@ -8,6 +8,8 @@ import com.schmitzkr.grimreader.core.model.Series
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -216,6 +218,54 @@ class GrimmoryClient(
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(GrimmoryApi::class.java)
+
+    // ── Which API ─────────────────────────────────────────────────────────
+
+    /** Set by the first answer that names a version; a client belongs to one server. */
+    @Volatile
+    private var browseApi: Boolean? = null
+
+    /**
+     * Whether to use the supported `/books` API rather than `/app`, which
+     * Grimmory 4.0 removes and servers before 3.6.0 still need. A failed
+     * check means `/app` for this one call, and is asked again next time.
+     */
+    internal suspend fun usesBrowseApi(): Boolean {
+        browseApi?.let { return it }
+        val version = try {
+            api.healthcheck().data?.version
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (version.isNullOrBlank()) return false
+        return hasBrowseApi(version).also { browseApi = it }
+    }
+
+    /**
+     * How many books each library holds, counted in parallel by asking for
+     * a page of one and reading its total. A library whose count fails is
+     * left out.
+     */
+    suspend fun libraryBookCounts(libraryIds: Collection<Long>): Map<Long, Long> {
+        if (libraryIds.isEmpty()) return emptyMap()
+        val browse = usesBrowseApi()
+        return coroutineScope {
+            libraryIds.map { id ->
+                async {
+                    try {
+                        id to if (browse) api.booksPage(facet = facets("library" to id), size = 1).page.totalElements
+                        else api.books(libraryId = id, page = 0, size = 1).totalElements
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+    }
 
     // ── Whole lists ───────────────────────────────────────────────────────
 

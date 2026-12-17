@@ -1,0 +1,146 @@
+{
+  "content": [
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "cbxProgress": {
+        "page": 4,
+        "percentage": 40.0
+      },
+      "id": 5,
+      "isPhysical": false,
+      "lastReadTime": "2026-12-17T05:35:50Z",
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 5,
+        "title": "Comic 1",
+        "seriesName": "Comic Run",
+        "seriesNumber": 1.0,
+        "comicMetadata": {
+          "pencillers": [],
+          "inkers": [],
+          "colorists": [],
+          "letterers": [],
+          "coverArtists": [],
+          "editors": [],
+          "characters": [],
+          "teams": [],
+          "locations": []
+        },
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Comic Writer"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 31.1828,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "archiveType": "ZIP",
+        "book": true,
+        "bookId": 5,
+        "bookType": "CBX",
+        "extension": "cbz",
+        "fileName": "comic1.cbz",
+        "filePath": "/books/main/comic1.cbz",
+        "fileSizeKb": 9,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 5
+      },
+      "readStatus": "READING",
+      "seriesBookIds": [
+        3,
+        5,
+        14
+      ],
+      "shelves": []
+    },
+    {
+      "addedOn": "2026-12-17T05:35:15Z",
+      "dateFinished": "2026-12-17T05:37:21Z",
+      "id": 8,
+      "isPhysical": false,
+      "libraryId": 1,
+      "libraryName": "Main",
+      "metadata": {
+        "bookId": 8,
+        "title": "Comma One",
+        "seriesName": "Red, White and Blue",
+        "seriesNumber": 1.0,
+        "language": "en",
+        "coverUpdatedOn": "2026-12-17T05:35:15Z",
+        "authors": [
+          "Ann Alpha"
+        ],
+        "allMetadataLocked": false
+      },
+      "metadataMatchScore": 33.3333,
+      "primaryFile": {
+        "addedOn": "2026-12-17T05:35:15Z",
+        "book": true,
+        "bookId": 8,
+        "bookType": "EPUB",
+        "extension": "epub",
+        "fileName": "comma1.epub",
+        "filePath": "/books/main/comma1.epub",
+        "fileSizeKb": 7,
+        "fileSubPath": "",
+        "folderBased": false,
+        "id": 8
+      },
+      "readStatus": "READ",
+      "seriesBookIds": [
+        4,
+        8,
+        9,
+        126
+      ],
+      "shelves": [
+        {
+          "id": 4,
+          "name": "Public Shelf",
+          "icon": "book",
+          "iconType": "LUCIDE",
+          "userId": 1,
+          "publicShelf": true,
+          "bookCount": 3
+        },
+        {
+          "id": 3,
+          "name": "My Shelf",
+          "icon": "book",
+          "iconType": "LUCIDE",
+          "userId": 1,
+          "publicShelf": false,
+          "bookCount": 3
+        }
+      ]
+    }
+  ],
+  "page": {
+    "number": 0,
+    "size": 20,
+    "totalElements": 2,
+    "totalPages": 1,
+    "cursor": "eyJvIjowLCJsIjoyMCwiZiI6IjgxOTkwNGQxY2JhYSIsInIiOjE2OX0",
+    "totalMembers": 7
+  },
+  "links": [
+    {
+      "rel": "facet",
+      "href": "/api/v1/books/facets?facet=series%3ARed%2C+White+and+Blue&facet=series%3AComic+Run&collapse_series=true",
+      "type": "application/json"
+    },
+    {
+      "rel": "self",
+      "href": "/api/v1/books/page?facet=series%3ARed%2C+White+and+Blue&facet=series%3AComic+Run&collapse_series=true&cursor=eyJvIjowLCJsIjoyMCwiZiI6IjgxOTkwNGQxY2JhYSIsInIiOjE2OX0",
+      "type": "application/json"
+    },
+    {
+      "rel": "first",
+      "href": "/api/v1/books/page?facet=series%3ARed%2C+White+and+Blue&facet=series%3AComic+Run&collapse_series=true&cursor=eyJvIjowLCJsIjoyMCwiZiI6IjgxOTkwNGQxY2JhYSIsInIiOjE2OX0",
+      "type": "application/json"
+    }
+  ]
+}

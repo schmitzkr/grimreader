@@ -1,0 +1,63 @@
+{
+  "content": [
+    {
+      "id": 1,
+      "name": "Test Author",
+      "bookCount": 5,
+      "hasPhoto": false
+    },
+    {
+      "id": 2,
+      "name": "Comic Writer",
+      "bookCount": 3,
+      "hasPhoto": false
+    },
+    {
+      "id": 3,
+      "name": "Ann Alpha",
+      "bookCount": 4,
+      "hasPhoto": false
+    },
+    {
+      "id": 4,
+      "name": "Doe, Jane",
+      "bookCount": 1,
+      "hasPhoto": false
+    },
+    {
+      "id": 5,
+      "name": "Bob Beta",
+      "bookCount": 1,
+      "hasPhoto": false
+    }
+  ],
+  "page": {
+    "number": 0,
+    "size": 5,
+    "totalElements": 10,
+    "totalPages": 2,
+    "cursor": "eyJvIjowLCJsIjo1LCJmIjoiOWQ5N2MxMmU4NGQyIiwiciI6NDJ9"
+  },
+  "links": [
+    {
+      "rel": "facet",
+      "href": "/api/v1/authors/facets",
+      "type": "application/json"
+    },
+    {
+      "rel": "self",
+      "href": "/api/v1/authors/page?cursor=eyJvIjowLCJsIjo1LCJmIjoiOWQ5N2MxMmU4NGQyIiwiciI6NDJ9",
+      "type": "application/json"
+    },
+    {
+      "rel": "first",
+      "href": "/api/v1/authors/page?cursor=eyJvIjowLCJsIjo1LCJmIjoiOWQ5N2MxMmU4NGQyIiwiciI6NDJ9",
+      "type": "application/json"
+    },
+    {
+      "rel": "next",
+      "href": "/api/v1/authors/page?cursor=eyJvIjo1LCJsIjo1LCJmIjoiOWQ5N2MxMmU4NGQyIiwiciI6NDJ9",
+      "type": "application/json"
+    }
+  ]
+}

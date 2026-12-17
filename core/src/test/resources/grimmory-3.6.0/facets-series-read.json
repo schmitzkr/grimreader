@@ -1,0 +1,40 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "href": "/api/v1/books/facets/series?facet=read_status%3AREAD&page=0&size=20",
+      "type": "application/json"
+    }
+  ],
+  "facets": [
+    {
+      "metadata": {
+        "rel": "facet",
+        "key": "series",
+        "title": "Series"
+      },
+      "links": [
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=read_status%3AREAD&facet=series%3ARed%2C+White+and+Blue",
+          "type": "application/json",
+          "title": "Red, White and Blue",
+          "value": "Red, White and Blue",
+          "properties": {
+            "numberOfItems": 2
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=read_status%3AREAD&facet=series%3ASaga%3A+Part+One",
+          "type": "application/json",
+          "title": "Saga: Part One",
+          "value": "Saga: Part One",
+          "properties": {
+            "numberOfItems": 1
+          }
+        }
+      ]
+    }
+  ]
+}

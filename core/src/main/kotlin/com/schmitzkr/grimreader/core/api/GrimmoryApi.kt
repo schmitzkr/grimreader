@@ -5,15 +5,18 @@ import com.schmitzkr.grimreader.core.model.AudiobookInfo
 import com.schmitzkr.grimreader.core.model.AuthTokens
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.core.model.Bookmark
+import com.schmitzkr.grimreader.core.model.BrowsePage
 import com.schmitzkr.grimreader.core.model.ComicPageSize
 import com.schmitzkr.grimreader.core.model.CurrentUser
 import com.schmitzkr.grimreader.core.model.FilterOptions
+import com.schmitzkr.grimreader.core.model.HealthcheckResponse
 import com.schmitzkr.grimreader.core.model.Highlight
 import com.schmitzkr.grimreader.core.model.Library
 import com.schmitzkr.grimreader.core.model.MagicShelf
 import com.schmitzkr.grimreader.core.model.PageResponse
 import com.schmitzkr.grimreader.core.model.PublicSettings
 import com.schmitzkr.grimreader.core.model.Series
+import com.schmitzkr.grimreader.core.model.ServerBook
 import com.schmitzkr.grimreader.core.model.Shelf
 import kotlinx.serialization.Serializable
 import com.schmitzkr.grimreader.core.stats.ListeningCompletion
@@ -61,6 +64,10 @@ interface GrimmoryApi {
     @GET("public-settings")
     suspend fun publicSettings(): PublicSettings
 
+    /** Answers signed out too, and names the server's version. */
+    @GET("healthcheck")
+    suspend fun healthcheck(): HealthcheckResponse
+
     @GET("users/me")
     suspend fun currentUser(): CurrentUser
 
@@ -68,6 +75,20 @@ interface GrimmoryApi {
 
     @GET("libraries")
     suspend fun libraries(): List<Library>
+
+    /**
+     * Books a page at a time, 100 at most, on 3.6.0 and later. [sort] is
+     * comma-separated keys, `-` in front for descending. Build [facet] with
+     * [facets]: values of one key are alternatives, different keys must all
+     * match.
+     */
+    @GET("books/page")
+    suspend fun booksPage(
+        @Query("facet") facet: List<String>? = null,
+        @Query("sort") sort: String? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 100,
+    ): BrowsePage<ServerBook>
 
     @GET("app/books")
     suspend fun books(

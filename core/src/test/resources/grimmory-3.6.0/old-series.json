@@ -1,0 +1,109 @@
+{
+  "content": [
+    {
+      "seriesName": "Comic Run",
+      "bookCount": 3,
+      "authors": [
+        "Comic Writer"
+      ],
+      "booksRead": 0,
+      "latestAddedOn": "2026-12-17T05:35:16Z",
+      "coverBooks": [
+        {
+          "bookId": 5,
+          "coverUpdatedOn": "2026-12-17T05:35:15Z",
+          "seriesNumber": 1.0,
+          "primaryFileType": "CBX"
+        },
+        {
+          "bookId": 3,
+          "coverUpdatedOn": "2026-12-17T05:35:15Z",
+          "seriesNumber": 2.0,
+          "primaryFileType": "CBX"
+        },
+        {
+          "bookId": 14,
+          "coverUpdatedOn": "2026-12-17T05:35:16Z",
+          "seriesNumber": 3.0,
+          "primaryFileType": "CBX"
+        }
+      ]
+    },
+    {
+      "seriesName": "Saga: Part One",
+      "bookCount": 2,
+      "authors": [
+        "Test Author"
+      ],
+      "booksRead": 0,
+      "latestAddedOn": "2026-12-17T05:35:16Z",
+      "coverBooks": [
+        {
+          "bookId": 7,
+          "coverUpdatedOn": "2026-12-17T05:35:15Z",
+          "seriesNumber": 1.0,
+          "primaryFileType": "EPUB"
+        },
+        {
+          "bookId": 12,
+          "coverUpdatedOn": "2026-12-17T05:35:16Z",
+          "seriesNumber": 2.0,
+          "primaryFileType": "EPUB"
+        }
+      ]
+    },
+    {
+      "seriesName": "R&D + 50% / C#",
+      "bookCount": 1,
+      "authors": [
+        "Test Author"
+      ],
+      "booksRead": 0,
+      "latestAddedOn": "2026-12-17T05:35:15Z",
+      "coverBooks": [
+        {
+          "bookId": 1,
+          "coverUpdatedOn": "2026-12-17T05:35:15Z",
+          "seriesNumber": 1.0,
+          "primaryFileType": "EPUB"
+        }
+      ]
+    },
+    {
+      "seriesName": "Red, White and Blue",
+      "bookCount": 3,
+      "authors": [
+        "Ann Alpha",
+        "Bob Beta"
+      ],
+      "booksRead": 0,
+      "latestAddedOn": "2026-12-17T05:35:15Z",
+      "coverBooks": [
+        {
+          "bookId": 8,
+          "coverUpdatedOn": "2026-12-17T05:35:15Z",
+          "seriesNumber": 1.0,
+          "primaryFileType": "EPUB"
+        },
+        {
+          "bookId": 9,
+          "coverUpdatedOn": "2026-12-17T05:35:16Z",
+          "seriesNumber": 2.0,
+          "primaryFileType": "EPUB"
+        },
+        {
+          "bookId": 4,
+          "coverUpdatedOn": "2026-12-17T05:35:15Z",
+          "seriesNumber": 10.0,
+          "primaryFileType": "EPUB"
+        }
+      ]
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 4,
+  "totalPages": 1,
+  "hasNext": false,
+  "hasPrevious": false
+}

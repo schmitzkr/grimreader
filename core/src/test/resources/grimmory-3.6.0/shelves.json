@@ -1,0 +1,29 @@
+[
+  {
+    "id": 1,
+    "name": "Favorites",
+    "icon": "heart",
+    "iconType": "LUCIDE",
+    "userId": 1,
+    "publicShelf": false,
+    "bookCount": 0
+  },
+  {
+    "id": 3,
+    "name": "My Shelf",
+    "icon": "book",
+    "iconType": "LUCIDE",
+    "userId": 1,
+    "publicShelf": false,
+    "bookCount": 3
+  },
+  {
+    "id": 4,
+    "name": "Public Shelf",
+    "icon": "book",
+    "iconType": "LUCIDE",
+    "userId": 1,
+    "publicShelf": true,
+    "bookCount": 3
+  }
+]

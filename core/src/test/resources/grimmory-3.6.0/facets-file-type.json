@@ -1,0 +1,70 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "href": "/api/v1/books/facets/file_type",
+      "type": "application/json"
+    }
+  ],
+  "facets": [
+    {
+      "metadata": {
+        "rel": "facet",
+        "key": "file_type",
+        "title": "File Type"
+      },
+      "links": [
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=file_type%3AEPUB",
+          "type": "application/json",
+          "title": "EPUB",
+          "value": "EPUB",
+          "properties": {
+            "numberOfItems": 132
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=file_type%3AAUDIOBOOK",
+          "type": "application/json",
+          "title": "AUDIOBOOK",
+          "value": "AUDIOBOOK",
+          "properties": {
+            "numberOfItems": 3
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=file_type%3ACBX",
+          "type": "application/json",
+          "title": "CBX",
+          "value": "CBX",
+          "properties": {
+            "numberOfItems": 3
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=file_type%3AFB2",
+          "type": "application/json",
+          "title": "FB2",
+          "value": "FB2",
+          "properties": {
+            "numberOfItems": 1
+          }
+        },
+        {
+          "rel": "facet",
+          "href": "/api/v1/books/page?facet=file_type%3APDF",
+          "type": "application/json",
+          "title": "PDF",
+          "value": "PDF",
+          "properties": {
+            "numberOfItems": 1
+          }
+        }
+      ]
+    }
+  ]
+}

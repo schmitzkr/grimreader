@@ -166,9 +166,76 @@
    * positions and must not reach the footer, slider or progress saver. */
   var quiet = false;
 
+  /*
+   * The position to return to after a size change: the one last asked for, or
+   * else the first page shown since the reader last moved. epub.js returns to
+   * the start of the page on screen instead, but at another size that page can
+   * start earlier than the position it was opened at, so every resize could
+   * lose a page.
+   */
+  var anchor = null;
+
+  /*
+   * The first visible character of the page, as a CFI. epub.js measures in
+   * text with its leading whitespace trimmed but counts from the untrimmed
+   * start, so its own answer can be a space, or several characters, too
+   * early. Those sit at the end of the previous page, and going back to them
+   * showed that page instead of this one.
+   */
+  function pageStartCfi(loc) {
+    var cfi = loc.start.cfi;
+    try {
+      var m = rendition.manager;
+      var contents = rendition.getContents().filter(function (c) { return c.sectionIndex === loc.start.index; })[0];
+      var range = contents && contents.range(cfi);
+      var node = range && range.startContainer;
+      if (!horizontalMetrics(m) || !node || node.nodeType !== 3) return cfi;
+      var rtl = m.settings.direction === 'rtl';
+      var box = m.container.getBoundingClientRect(), frame = contents.window.frameElement.getBoundingClientRect();
+      var left = box.left - frame.left, right = left + box.width;
+      for (var i = range.startOffset; i < node.length; i++) {
+        if (/\s/.test(node.data.charAt(i))) continue;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        var r = range.getClientRects()[0];
+        if (!r || (rtl ? r.right > right + 1 : r.left < left - 1)) continue;
+        if (i === 0) return cfi;
+        range.collapse(true);
+        return contents.cfiFromRange(range);
+      }
+    } catch (e) { console.log('page start not adjusted: ' + ((e && e.message) || e)); }
+    return cfi;
+  }
+
+  /*
+   * A position on a space, saved by an older version or another reader, opens
+   * at the word after it: the space itself is laid out on the page before.
+   */
+  function skipSpaces(contents) {
+    var locationOf = contents.locationOf;
+    contents.locationOf = function (target, ignoreClass) {
+      try {
+        var range = String(target).indexOf('epubcfi(') === 0 ? contents.range(target) : null;
+        var node = range && range.startContainer;
+        if (node && node.nodeType === 3) {
+          var i = range.startOffset;
+          while (i < node.length && /\s/.test(node.data.charAt(i))) i++;
+          if (i > range.startOffset && i < node.length) {
+            range.setStart(node, i);
+            range.collapse(true);
+            target = contents.cfiFromRange(range);
+          }
+        }
+      } catch (e) { /* leave the position as it was given */ }
+      return locationOf.call(contents, target, ignoreClass);
+    };
+  }
+
   function relocated(loc) {
+    if (loc !== lastLoc) loc.start.cfi = pageStartCfi(loc);
     lastLoc = loc;
     if (quiet) return;
+    if (!anchor) anchor = loc.start.cfi;
     report('onRelocated', loc.start.cfi, percentageFor(loc), chapterFor(loc), !!loc.atEnd, pageLabelFor(loc));
   }
 
@@ -201,6 +268,7 @@
 
   function goNext() {
     report('onUserMoved');
+    anchor = null;
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
@@ -255,6 +323,7 @@
    */
   function goPrev() {
     report('onUserMoved');
+    anchor = null;
     return enqueue(function () {
       if (!rendition) return;
       var m = rendition.manager;
@@ -386,7 +455,7 @@
     }, { passive: true });
     var startX = null, startY = null, startT = 0;
     doc.addEventListener('click', function (e) {
-      if (e.target && e.target.closest && e.target.closest('a[href]')) report('onUserMoved');
+      if (e.target && e.target.closest && e.target.closest('a[href]')) { report('onUserMoved'); anchor = null; }
     }, true);
     doc.addEventListener('touchstart', function (e) {
       var t = e.changedTouches[0];
@@ -504,6 +573,7 @@
        * same call), leaving a permanently blank #viewer and no diagnostic. */
       try {
         currentWidth = width || 0;
+        anchor = cfi || null;
         book = ePub(url);
         readHtmlAsXhtml(book);
         rendition = book.renderTo('viewer', {
@@ -528,6 +598,7 @@
         rendition.on('relocated', relocated);
         rendition.on('relocated', alignHighlights);
         rendition.hooks.content.register(attachGestures);
+        rendition.hooks.content.register(skipSpaces);
         rendition.on('rendered', function (section, view) {
           selectionCleared(); // the section that held it is gone
           drawHighlights(view);
@@ -552,7 +623,7 @@
           report('onLocationsReady', book.locations.total + 1);
           if (lastLoc) relocated(lastLoc);
         }).catch(fail);
-        var first = cfi ? rendition.display(cfi).catch(function () { return rendition.display(); }) : rendition.display();
+        var first = cfi ? rendition.display(cfi).catch(function () { anchor = null; return rendition.display(); }) : rendition.display();
         first.then(function () {
           logViewerState('after-display');
         }).catch(fail);
@@ -579,6 +650,7 @@
         currentWidth = width;
         rendition.resize(width, height);
         rendition.spread(spreadFor(width));
+        if (anchor) rendition.display(anchor).catch(fail);
         logViewerState('after-explicit-resize');
       };
       if (rendition.manager) { run(); return; }
@@ -592,7 +664,11 @@
     },
     next: function () { goNext(); },
     prev: function () { goPrev(); },
-    display: function (target) { if (rendition) rendition.display(target).catch(fail); },
+    display: function (target) {
+      if (!rendition) return;
+      anchor = String(target).indexOf('epubcfi(') === 0 ? target : null;
+      rendition.display(target).catch(fail);
+    },
     setHighlights: function (list) {
       highlights = list || [];
       if (rendition) rendition.views().forEach(drawHighlights);
@@ -603,6 +679,7 @@
     },
     goToPercentage: function (p) {
       if (!book || !rendition) return;
+      anchor = null;
       var f = Math.max(0, Math.min(1, p / 100));
       if (locationsReady) {
         var cfi = book.locations.cfiFromPercentage(f);

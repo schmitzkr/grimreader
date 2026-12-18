@@ -35,6 +35,7 @@ import com.schmitzkr.grimreader.data.InsecureServerConfirmationRequired
 import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.ReaperArt
 import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,7 +106,7 @@ fun ServerUrlScreen(vm: ServerUrlViewModel = hiltViewModel()) {
     ) {
         ReaperArt(112.dp)
         Spacer(Modifier.height(16.dp))
-        Text("GrimReader", style = MaterialTheme.typography.headlineMedium)
+        Text("GrimReader", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.screenTitle())
         Spacer(Modifier.height(4.dp))
         Text(
             "Enter the address of your Grimmory server.",

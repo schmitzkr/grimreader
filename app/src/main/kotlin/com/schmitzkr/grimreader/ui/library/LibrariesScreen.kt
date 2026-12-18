@@ -46,6 +46,7 @@ import com.schmitzkr.grimreader.ui.components.RefreshableContent
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -216,7 +217,7 @@ private fun LibrariesHeader(onOpenSearch: () -> Unit, modifier: Modifier = Modif
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text("Libraries", style = MaterialTheme.typography.headlineMedium)
+            Text("Libraries", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.screenTitle())
         }
         IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, "Search") }
     }

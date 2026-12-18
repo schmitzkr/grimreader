@@ -47,6 +47,7 @@ import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.ReaperArt
 import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -130,7 +131,7 @@ fun LoginScreen(sessionExpired: Boolean, vm: LoginViewModel = hiltViewModel()) {
     ) {
         ReaperArt(96.dp)
         Spacer(Modifier.height(16.dp))
-        Text("Sign in", style = MaterialTheme.typography.headlineMedium)
+        Text("Sign in", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.screenTitle())
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

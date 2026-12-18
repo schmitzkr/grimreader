@@ -32,14 +32,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -61,6 +67,9 @@ import com.schmitzkr.grimreader.R
 import com.schmitzkr.grimreader.core.model.Book
 import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
 import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
+
+/** Marks a screen's title as a heading, so a screen reader can jump to it. */
+fun Modifier.screenTitle(): Modifier = semantics { heading() }
 
 /** Small uppercase, letter-spaced heading above each section. */
 @Composable
@@ -401,18 +410,32 @@ fun LoadingState(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BusyIndicator() }
 }
 
-/** A message with an OK button in the accent, at a tone that reads on the snackbar's inverse surface. */
+/**
+ * A message with an OK button in the accent, at a tone that reads on the
+ * snackbar's inverse surface. Shown through a [SnackbarHost] so a screen
+ * reader announces it and it leaves by itself after a while; [onDismiss]
+ * runs either way.
+ */
 @Composable
 fun MessageSnackbar(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Snackbar(
-        modifier = modifier,
-        action = {
-            TextButton(
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
-            ) { Text("OK") }
-        },
-    ) { Text(message) }
+    val host = remember { SnackbarHostState() }
+    val dismissed by rememberUpdatedState(onDismiss)
+    LaunchedEffect(message) {
+        // Returns once the message times out or OK is tapped. Leaving the
+        // screen cancels it instead, and then nothing is dismissed.
+        host.showSnackbar(message, actionLabel = "OK", duration = SnackbarDuration.Long)
+        dismissed()
+    }
+    SnackbarHost(host, modifier) { data ->
+        Snackbar(
+            action = {
+                TextButton(
+                    onClick = data::performAction,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
+                ) { Text(data.visuals.actionLabel ?: "OK") }
+            },
+        ) { Text(data.visuals.message) }
+    }
 }
 
 /** A rounded card on the next surface step with a hairline border. */

@@ -83,6 +83,7 @@ import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.components.UpdateBanner
 import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -499,6 +500,7 @@ private fun HomeHeader(
             Text(
                 displayName?.let { "Hello, $it" } ?: "Home",
                 style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.screenTitle(),
             )
         }
         if (onOpenSearch != null) {

@@ -60,7 +60,6 @@ import com.schmitzkr.grimreader.core.model.BookFile
 import com.schmitzkr.grimreader.core.model.FileReader
 import com.schmitzkr.grimreader.core.model.PageFormat
 import com.schmitzkr.grimreader.core.model.ReadingTarget
-import com.schmitzkr.grimreader.core.model.readingTarget
 import com.schmitzkr.grimreader.core.model.reads
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -435,7 +434,7 @@ fun BookDetailScreen(
                             Text(if (isCurrent) "Open player" else if ((progress ?: 0.0) > 0) "Continue" else "Listen")
                         }
                     } else {
-                        val target = book.readingTarget
+                        val target = remember(book, downloadStates[book.id]?.isDone) { vm.downloads.readingTarget(book) }
                         if (target != null) {
                             Button(onClick = { onRead(target) }, colors = ctaColors, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                                 Icon(Icons.AutoMirrored.Rounded.MenuBook, null)
@@ -463,7 +462,7 @@ fun BookDetailScreen(
                             )
                         }
                     }
-                    val kindleFile = (book.readingTarget as? ReadingTarget.Ebook)?.let { t -> book.files.firstOrNull { it.id == t.fileId && it.isKindle } }
+                    val kindleFile = (remember(book, downloadStates[book.id]?.isDone) { vm.downloads.readingTarget(book) } as? ReadingTarget.Ebook)?.let { t -> book.files.firstOrNull { it.id == t.fileId && it.isKindle } }
                     if (kindleFile != null) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(

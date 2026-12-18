@@ -43,7 +43,6 @@ internal class MobiContainer(file: File) : Closeable {
                 first
             }
             if (first.encryption != 0 || header.encryption != 0) throw KindleBookException(KindleBookException.Reason.PROTECTED)
-            if (header.version < KF8) throw KindleBookException(KindleBookException.Reason.OLD_FORMAT)
         } catch (e: Throwable) {
             input.close()
             throw e
@@ -64,7 +63,7 @@ internal class MobiContainer(file: File) : Closeable {
 
     fun record(number: Int): ByteArray = absolute(base + number)
 
-    /** The book's whole text, unpacked: markup first, then the other parts the FDST record points out. */
+    /** The book's whole text, unpacked. In the newer format: markup first, then the other parts the FDST record points out. */
     fun text(maxBytes: Long): ByteArray {
         val unpack = when (header.compression) {
             1 -> TextDecompressor { it }

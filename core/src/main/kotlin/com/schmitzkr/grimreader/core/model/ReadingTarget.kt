@@ -10,12 +10,11 @@ sealed interface ReadingTarget {
 /** Where "Read" leads for a book loaded with its files, or null when no reader here can show it. */
 val Book.readingTarget: ReadingTarget?
     get() {
-        val ebook = fileOfType("EPUB") ?: fileOfType("FB2") ?: kindleToRead?.takeIf { it.isPrimary && it.bookType == "AZW3" }
+        val ebook = fileOfType("EPUB") ?: fileOfType("FB2") ?: kindleToRead?.takeIf { it.isPrimary }
         if (ebook != null || primaryFileType == "EPUB") return ReadingTarget.Ebook(ebook?.id)
         PageFormat.entries
             .firstOrNull { primaryFileType == it.bookType || fileIdFor(it) != null }
             ?.let { return ReadingTarget.Pages(it) }
-        // MOBI last: whether it opens here depends on what is inside.
         return kindleToRead?.let { ReadingTarget.Ebook(it.id) }
     }
 
@@ -27,7 +26,8 @@ val Book.readingTarget: ReadingTarget?
 fun Book.reads(file: BookFile): Boolean = file.reader != null && (!file.isKindle || file.id == kindleToRead?.id)
 
 private val Book.kindleToRead: BookFile?
-    get() = (fileOfType("AZW3") ?: fileOfType("MOBI")).takeIf { fileOfType("EPUB") == null && fileOfType("FB2") == null }
+    get() = (files.firstOrNull { it.isPrimary && it.isKindle } ?: fileOfType("AZW3") ?: fileOfType("MOBI"))
+        .takeIf { fileOfType("EPUB") == null && fileOfType("FB2") == null }
 
 private fun Book.fileOfType(type: String): BookFile? {
     val matches = files.filter { it.bookType == type }

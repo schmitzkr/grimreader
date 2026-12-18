@@ -6,6 +6,9 @@ import android.util.Log
 import com.schmitzkr.grimreader.core.files.SafeFiles
 import com.schmitzkr.grimreader.core.model.AudiobookInfo
 import com.schmitzkr.grimreader.core.model.Book
+import com.schmitzkr.grimreader.core.model.PageFormat
+import com.schmitzkr.grimreader.core.model.ReadingTarget
+import com.schmitzkr.grimreader.core.model.readingTarget
 import com.schmitzkr.grimreader.ui.friendlyError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -124,6 +127,21 @@ class DownloadManager @Inject constructor(
     fun record(bookId: Long): DownloadRecord? {
         if (!isDownloaded(bookId)) return null
         return _records.value[bookId] ?: readRecord(dir(bookId))
+    }
+
+    /**
+     * Where "Read" leads for [book]. A downloaded copy comes first, whatever
+     * the book would choose by itself: that is the one that opens without a
+     * network, and an older version of the app may have chosen another file.
+     */
+    fun readingTarget(book: Book): ReadingTarget? = when (val record = record(book.id)) {
+        null -> book.readingTarget
+        else -> when (record.kind) {
+            "PDF" -> ReadingTarget.Pages(PageFormat.PDF)
+            "CBX" -> ReadingTarget.Pages(PageFormat.CBX)
+            "EPUB", "FB2", "AZW3", "MOBI" -> ReadingTarget.Ebook(record.fileId)
+            else -> book.readingTarget
+        }
     }
 
     fun localFile(bookId: Long, name: String): File? = File(dir(bookId), name).takeIf { it.isFile }
@@ -328,15 +346,15 @@ class DownloadManager @Inject constructor(
 
     companion object {
         private const val TAG = "Downloads"
-        /** MOBI last, even as the primary file: it may turn out not to open here. */
         private val READABLE = listOf("EPUB", "FB2", "PDF", "CBX", "AZW3", "MOBI")
 
         /** What a download of [book] keeps: its audio, or its primary readable file, or the first readable one. */
         fun kindOf(book: Book): String? = when {
             book.isAudiobook -> "AUDIOBOOK"
-            // As "Read" does: an AZW3 only counts as the primary file without an EPUB or FB2 beside it.
-            book.primaryFileType == "AZW3" -> listOf("EPUB", "FB2").firstOrNull { k -> book.files.any { it.bookType == k } } ?: "AZW3"
-            else -> book.primaryFileType?.takeIf { it in READABLE && it != "MOBI" }
+            // As "Read" does: a Kindle file only counts as the primary one without an EPUB or FB2 beside it.
+            book.primaryFileType == "AZW3" || book.primaryFileType == "MOBI" ->
+                listOf("EPUB", "FB2").firstOrNull { k -> book.files.any { it.bookType == k } } ?: book.primaryFileType
+            else -> book.primaryFileType?.takeIf { it in READABLE }
                 ?: READABLE.firstOrNull { k -> book.files.any { it.bookType == k } }
         }
 

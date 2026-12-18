@@ -26,7 +26,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
 import com.schmitzkr.grimreader.data.NetworkMonitor
 import com.schmitzkr.grimreader.ui.components.ErrorState
+import com.schmitzkr.grimreader.ui.components.RefreshableContent
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
@@ -179,7 +179,7 @@ fun LibrariesScreen(
                     onOpenSearch = onOpenSearch,
                 )
             } else {
-                PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
+                RefreshableContent(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
                 LazyColumn(
                     Modifier.fillMaxSize().statusBarsPadding(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 160.dp),

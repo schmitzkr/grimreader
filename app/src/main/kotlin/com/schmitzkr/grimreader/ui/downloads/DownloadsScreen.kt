@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ import com.schmitzkr.grimreader.data.DownloadState
 import com.schmitzkr.grimreader.data.DownloadStatus
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.GrimCard
+import com.schmitzkr.grimreader.ui.components.TransferProgressIndicator
 import com.schmitzkr.grimreader.ui.formatBytes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -121,6 +121,7 @@ private fun DownloadRow(
     if (confirmRemove) {
         RemoveDownloadDialog(entry.bytes, onConfirm = { confirmRemove = false; onRemove() }, onDismiss = { confirmRemove = false })
     }
+    val progress = entry.fraction.takeIf { it > 0f }
     GrimCard(Modifier.fillMaxWidth()) {
         Column(Modifier.clickable(onClick = onOpen).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,7 +146,7 @@ private fun DownloadRow(
                     Text(
                         when (entry.status) {
                             DownloadStatus.QUEUED -> "Waiting…"
-                            DownloadStatus.DOWNLOADING -> "Downloading ${(entry.fraction * 100).toInt()}%"
+                            DownloadStatus.DOWNLOADING -> progress?.let { "Downloading ${(it * 100).toInt()}%" } ?: "Downloading…"
                             DownloadStatus.DONE -> listOf(entry.author, formatBytes(entry.bytes)).filter { it.isNotBlank() }.joinToString(" · ")
                             DownloadStatus.FAILED -> entry.error ?: "Failed"
                         },
@@ -166,10 +167,9 @@ private fun DownloadRow(
             }
             if (entry.status == DownloadStatus.DOWNLOADING) {
                 Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { entry.fraction },
-                    modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(4.dp).clip(MaterialTheme.shapes.extraSmall),
-                    drawStopIndicator = {},
+                TransferProgressIndicator(
+                    progress = progress,
+                    modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
                 )
             }
         }

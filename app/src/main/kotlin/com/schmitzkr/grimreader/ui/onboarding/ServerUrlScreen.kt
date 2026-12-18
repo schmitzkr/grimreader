@@ -6,13 +6,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.InsecureServerConfirmationRequired
+import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.ReaperArt
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -130,7 +131,11 @@ fun ServerUrlScreen(vm: ServerUrlViewModel = hiltViewModel()) {
             enabled = !busy && url.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            if (busy) CircularProgressIndicator(Modifier.height(20.dp), strokeWidth = 2.dp)
+            if (busy) BusyIndicator(
+                Modifier.size(24.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                description = "Connecting to server",
+            )
             else Text("Continue")
         }
     }

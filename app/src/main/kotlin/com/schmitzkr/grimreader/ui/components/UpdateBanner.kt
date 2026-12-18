@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,10 +42,9 @@ fun UpdateBanner(
                 is UpdateState.Downloading -> {
                     Text("Downloading ${state.release.version}…", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { state.fraction },
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        drawStopIndicator = {},
+                    TransferProgressIndicator(
+                        progress = state.fraction,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 is UpdateState.Available -> {

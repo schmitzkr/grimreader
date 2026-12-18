@@ -29,9 +29,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
@@ -168,14 +166,14 @@ fun BookCover(
             ) {
                 Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
             }
-            progress != null && progress > 0 && progress < 1 -> LinearProgressIndicator(
+            progress != null && progress > 0 && progress < 1 -> BookProgressIndicator(
                 progress = { progress.toFloat() },
+                isAudiobook = book.isAudiobook,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(4.dp),
-                trackColor = Color.Black.copy(alpha = 0.35f),
-                drawStopIndicator = {},
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }
@@ -400,7 +398,7 @@ fun ErrorState(
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BusyIndicator() }
 }
 
 /** A message with an OK button in the accent, at a tone that reads on the snackbar's inverse surface. */

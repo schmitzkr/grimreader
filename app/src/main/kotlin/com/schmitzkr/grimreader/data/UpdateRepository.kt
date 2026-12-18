@@ -44,7 +44,7 @@ sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data class Available(val release: Release) : UpdateState
-    data class Downloading(val release: Release, val fraction: Float) : UpdateState
+    data class Downloading(val release: Release, val fraction: Float? = null) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
 
@@ -113,6 +113,8 @@ class UpdateRepository @Inject constructor(
     /** Downloads the APK and opens the installer; the user finishes there. */
     suspend fun install(release: Release) {
         val url = release.apkUrl ?: return
+        if (_state.value is UpdateState.Downloading) return
+        _state.value = UpdateState.Downloading(release)
         try {
             val file = withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -132,7 +134,7 @@ class UpdateRepository @Inject constructor(
                                 read += n
                                 _state.value = UpdateState.Downloading(
                                     release,
-                                    if (total > 0) (read.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                                    if (total > 0) (read.toFloat() / total).coerceIn(0f, 1f) else null,
                                 )
                             }
                         }
@@ -154,7 +156,7 @@ class UpdateRepository @Inject constructor(
             )
             _state.value = UpdateState.Available(release)
         } catch (e: CancellationException) {
-            // A cancelled scope is not a failed install: leave the state alone.
+            _state.value = UpdateState.Available(release)
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Update install failed", e)

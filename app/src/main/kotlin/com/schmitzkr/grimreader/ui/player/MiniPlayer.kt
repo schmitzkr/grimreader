@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import coil3.compose.AsyncImage
 import com.schmitzkr.grimreader.playback.PlaybackState
 import com.schmitzkr.grimreader.ui.formatShort
@@ -105,7 +106,7 @@ fun MiniPlayer(
                 modifier = Modifier.size(44.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
             ) {
-                if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
+                if (state.loading) BusyIndicator(Modifier.size(24.dp), color = scheme.onPrimary, description = "Buffering")
                 else Icon(
                     if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (state.playing) "Pause" else "Play",

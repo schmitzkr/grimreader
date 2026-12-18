@@ -33,9 +33,10 @@ digital library server. Kotlin and Jetpack Compose.
   end-of-chapter option,
   auto-rewind after a pause, notification and lock-screen controls,
   Android Auto browsing
-- Every file type the server stores has a path: FB2 is converted on the
-  device and opens in the EPUB reader, and so are AZW3 and MOBI;
-  copy-protected books and supplementary files can be handed to another
+- Every book type the server stores opens in the app: FB2, AZW3 and MOBI
+  are converted on the device and open in the EPUB reader, Kindle books
+  with the same place and highlights as the web reader; a copy-protected
+  book says so, and it or a supplementary file can be handed to another
   app; a book's files are listed on its page
 - EPUB reader: chapters, bookmarks, highlights with notes saved to the
   server, five reading themes (light, sepia, dark, black and forest), text size, font choice and line spacing, swipe

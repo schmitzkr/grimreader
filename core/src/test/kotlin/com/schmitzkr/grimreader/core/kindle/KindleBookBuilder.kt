@@ -32,7 +32,35 @@ internal class KindleBookBuilder {
         sections = sections + Section(before + after, pieces.map { p -> Fragment(insert, p).also { insert += p.length } })
     }
 
+    /** The whole text of a book in the older format, in place of [sections]. */
+    var oldText: ByteArray? = null
+    var codepage = 65001
+
+    /** An entry of the older format's chapter index; [parent] is the number of the entry it belongs under. */
+    class Chapter(val label: String, val position: Int, val depth: Int = 0, val parent: Int? = null)
+    var chapters = listOf<Chapter>()
+
+    private fun writeOld(file: File, text: ByteArray) {
+        val records = mutableListOf<ByteArray>()
+        val chunks = text.toList().chunked(4096).map { pack(it.toByteArray()) + trailer }
+        records += chunks
+        fun add(more: List<ByteArray>): Int = (records.size + 1).also { records += more }
+        val huff = if (huffRecords.isEmpty()) NONE else add(huffRecords)
+        val chapterIndex = if (chapters.isEmpty()) NONE else {
+            val strings = ByteArrayOutputStream()
+            val entries = chapters.mapIndexed { i, c ->
+                val at = strings.size()
+                strings.write(varint(c.label.toByteArray().size) + c.label.toByteArray())
+                "%03d".format(i) to bytes(if (c.parent == null) 7 else 15) + varint(c.position) + varint(at) + varint(c.depth) + (c.parent?.let { varint(it) } ?: bytes())
+            }
+            add(index(listOf(tag(1, 1, 1), tag(3, 1, 2), tag(4, 1, 4), tag(21, 1, 8)), entries, strings.toByteArray() + ByteArray(3)))
+        }
+        val head = header(version, chunks.size, NONE, NONE, chapterIndex, NONE, huff, records.size + 1)
+        writeRecords(file, listOf(head) + records + resources)
+    }
+
     fun write(file: File) {
+        oldText?.let { return writeOld(file, it) }
         val text = ByteArrayOutputStream()
         val skeletons = mutableListOf<Pair<String, ByteArray>>()
         val fragments = mutableListOf<Pair<String, ByteArray>>()
@@ -81,7 +109,7 @@ internal class KindleBookBuilder {
         val h = ByteArray(264)
         fun put(at: Int, value: ByteArray) = value.copyInto(h, at)
         put(0, short(compression)); put(8, short(textRecords)); put(10, short(4096)); put(12, short(encryption))
-        put(16, "MOBI".toByteArray()); put(20, int(248)); put(28, int(65001)); put(32, int(77)); put(36, int(version))
+        put(16, "MOBI".toByteArray()); put(20, int(248)); put(28, int(codepage)); put(32, int(77)); put(36, int(version))
         put(108, int(firstResource)); put(112, int(huff)); put(116, int(huffRecords.size)); put(128, int(0x40))
         put(192, int(parts)); put(240, int(trailerFlags)); put(244, int(contents)); put(248, int(fragments)); put(252, int(skeletons))
         val all = extras + listOfNotNull(boundary?.let { 121 to int(it) })

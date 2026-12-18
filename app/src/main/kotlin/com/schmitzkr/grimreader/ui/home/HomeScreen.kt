@@ -63,7 +63,6 @@ import com.schmitzkr.grimreader.core.model.DashboardConfig
 import com.schmitzkr.grimreader.core.model.DashboardScroller
 import com.schmitzkr.grimreader.core.model.ReadingTarget
 import com.schmitzkr.grimreader.core.model.mayContinueReading
-import com.schmitzkr.grimreader.core.model.readingTarget
 import com.schmitzkr.grimreader.data.AuthRepository
 import com.schmitzkr.grimreader.data.BooksRepository
 import com.schmitzkr.grimreader.data.DownloadManager
@@ -188,7 +187,7 @@ class HomeViewModel @Inject constructor(
         } catch (_: Exception) {
             return null
         }
-        return full.readingTarget
+        return downloads.readingTarget(full)
     }
 
     private suspend fun refreshLocalBooks(records: Map<Long, DownloadRecord>) {

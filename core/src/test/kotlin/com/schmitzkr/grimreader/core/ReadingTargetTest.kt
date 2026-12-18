@@ -53,13 +53,15 @@ class ReadingTargetTest {
         assertEquals(ReadingTarget.Ebook(10), book("MOBI").readingTarget)
         assertEquals(ReadingTarget.Ebook(11), book("AUDIOBOOK", "AZW3").readingTarget)
         assertEquals(ReadingTarget.Ebook(11), book("AZW3", "EPUB").readingTarget)
-        assertEquals(ReadingTarget.Ebook(11), book("MOBI", "AZW3").readingTarget)
+        assertEquals(ReadingTarget.Ebook(10), book("MOBI", "AZW3").readingTarget)
+        assertEquals(ReadingTarget.Ebook(12), book("AUDIOBOOK", "MOBI", "AZW3").readingTarget)
     }
 
     @Test
-    fun `a PDF comes before a MOBI, and before an AZW3 that is not the primary file`() {
-        assertEquals(ReadingTarget.Pages(PageFormat.PDF), book("MOBI", "PDF").readingTarget)
+    fun `a PDF comes before a Kindle file that is not the primary file`() {
+        assertEquals(ReadingTarget.Ebook(10), book("MOBI", "PDF").readingTarget)
         assertEquals(ReadingTarget.Pages(PageFormat.PDF), book("PDF", "AZW3").readingTarget)
+        assertEquals(ReadingTarget.Pages(PageFormat.PDF), book("PDF", "MOBI").readingTarget)
         assertEquals(ReadingTarget.Ebook(10), book("AZW3", "PDF").readingTarget)
     }
 

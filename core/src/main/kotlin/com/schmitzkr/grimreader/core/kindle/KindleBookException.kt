@@ -8,7 +8,6 @@ class KindleBookException(val reason: Reason, cause: Throwable? = null) : Except
     enum class Reason(val message: String) {
         PROTECTED("This book is copy-protected, so GrimReader can't open it."),
         DAMAGED("This book's file looks damaged, so GrimReader can't open it."),
-        OLD_FORMAT("This book is in the older MOBI format, which GrimReader can't open yet."),
         TOO_LARGE("This book has too much text for GrimReader to open."),
     }
 }

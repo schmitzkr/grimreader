@@ -1,9 +1,6 @@
 package com.schmitzkr.grimreader.core.kindle
 
-import com.schmitzkr.grimreader.core.epub.EPUB_PACKAGE
 import com.schmitzkr.grimreader.core.epub.escapeXml
-import com.schmitzkr.grimreader.core.epub.put
-import com.schmitzkr.grimreader.core.epub.startEpub
 import com.schmitzkr.grimreader.core.kindle.KindleBookException.Reason
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
@@ -14,9 +11,10 @@ import java.util.zip.ZipOutputStream
 import javax.xml.parsers.SAXParserFactory
 
 /**
- * Turns a book in Kindle Format 8, the content of an AZW3 and of many MOBI
- * files, into an EPUB for the EPUB reader. The server has no reader route for
- * either, so this runs on the device.
+ * Turns an AZW3 or MOBI book into an EPUB for the EPUB reader. The server has
+ * no reader route for either, so this runs on the device. Inside is Kindle
+ * Format 8 (every AZW3, many MOBI files) or the older MOBI 6; a file that
+ * holds both is read as the newer one.
  *
  * The server's web reader saves a place as a section number and a path
  * through that section's elements. To open the same places, the EPUB has one
@@ -27,13 +25,20 @@ object KindleToEpub {
     /** Largest unpacked text; the longest books stay well under 20 MB. */
     const val MAX_TEXT_BYTES: Long = 64L * 1024 * 1024
 
+    private const val KF8_VERSION = 8
+
     fun convert(input: File, output: File) = convert(input, output, MAX_TEXT_BYTES)
 
     internal fun convert(input: File, output: File, maxTextBytes: Long) {
         try {
             MobiContainer(input).use { book ->
-                val kf8 = Kf8Book(book, maxTextBytes)
-                ZipOutputStream(output.outputStream().buffered()).use { Kf8EpubWriter(book, kf8, it).write() }
+                if (book.header.version >= KF8_VERSION) {
+                    val kf8 = Kf8Book(book, maxTextBytes)
+                    ZipOutputStream(output.outputStream().buffered()).use { Kf8EpubWriter(book, kf8, KindleEpub(book, it)).write() }
+                } else {
+                    val old = Mobi6Book(book, maxTextBytes)
+                    ZipOutputStream(output.outputStream().buffered()).use { Mobi6EpubWriter(book, old, KindleEpub(book, it)).write() }
+                }
             }
         } catch (e: IndexOutOfBoundsException) {
             throw KindleBookException(Reason.DAMAGED, e)
@@ -117,15 +122,12 @@ internal class Kf8Book(book: MobiContainer, maxTextBytes: Long) {
         parts.getOrNull(number)?.takeIf { number > 0 }?.let { decode(text.cut(it.first, it.last + 1)) }
 }
 
-private class Kf8EpubWriter(private val container: MobiContainer, private val book: Kf8Book, private val zip: ZipOutputStream) {
+private class Kf8EpubWriter(private val container: MobiContainer, private val book: Kf8Book, private val epub: KindleEpub) {
     private class TocEntry(val label: String, val position: Position?, val children: List<TocEntry>)
-    private class Item(val id: String, val path: String, val mediaType: String, val properties: String? = null)
 
     private val header = container.header
-    private val manifest = mutableListOf<Item>()
 
     /** Paths from any folder of the EPUB to what has been written, or null for what couldn't be. */
-    private val resources = HashMap<Int, String?>()
     private val parts = HashMap<Int, String?>()
 
     private lateinit var sectionFiles: List<String>
@@ -149,13 +151,12 @@ private class Kf8EpubWriter(private val container: MobiContainer, private val bo
         }
         placeTargets(positions)
 
-        zip.startEpub()
-        val cover = header.coverResource?.let { resource(it) }
-        repeat(book.sectionCount) { i ->
-            zip.put("OEBPS/text/${sectionFiles[i]}", section(i))
-        }
-        zip.put("OEBPS/nav.xhtml", nav(toc))
-        zip.put(EPUB_PACKAGE, packageDocument(cover))
+        epub.start()
+        header.coverResource?.let { epub.resource(it) }
+        repeat(book.sectionCount) { i -> epub.put("text/${sectionFiles[i]}", section(i)) }
+        fun entries(list: List<TocEntry>): List<KindleEpub.TocEntry> =
+            list.map { KindleEpub.TocEntry(it.label, it.position?.let(targets::get), entries(it.children)) }
+        epub.finish(sectionFiles.mapIndexed { i, file -> KindleEpub.Section(file, linear = !book.isEmpty(i)) }, entries(toc))
     }
 
     // ── Sections ──────────────────────────────────────────────────────────
@@ -173,7 +174,7 @@ private class Kf8EpubWriter(private val container: MobiContainer, private val bo
             sb.toString().toByteArray(Charsets.ISO_8859_1)
         }
         val body = withLinks(withDrawings(withoutProlog(book.decode(page))))
-        return if (sectionFiles[i].endsWith(".xhtml")) "$XML_DECLARATION<!DOCTYPE html>\n$body" else "<!DOCTYPE html>\n$body"
+        return if (sectionFiles[i].endsWith(".xhtml")) "${KindleEpub.XML_DECLARATION}<!DOCTYPE html>\n$body" else "<!DOCTYPE html>\n$body"
     }
 
     /** A drawing that holds pictures can't load them as an `<img>`, so it takes the tag's place. */
@@ -202,7 +203,7 @@ private class Kf8EpubWriter(private val container: MobiContainer, private val bo
         val linked = POSITION_LINK.replace(markup) { targets[position(it)]?.let(::escapeXml) ?: "#" }
         return RESOURCE_LINK.replace(linked) { m ->
             val id = number(m.groupValues[2])
-            (if (m.groupValues[1] == "flow") part(id, m.groupValues[3]) else resource(id - 1)).orEmpty()
+            (if (m.groupValues[1] == "flow") part(id, m.groupValues[3]) else epub.resource(id - 1)).orEmpty()
         }
     }
 
@@ -247,17 +248,6 @@ private class Kf8EpubWriter(private val container: MobiContainer, private val bo
 
     // ── Images, fonts, style sheets ───────────────────────────────────────
 
-    /** Writes an image or font the first time it is asked for. */
-    private fun resource(number: Int): String? = resources.getOrPut(number) {
-        val bytes = container.resource(number) ?: return@getOrPut null
-        val (extension, mediaType) = typeOf(bytes) ?: return@getOrPut null
-        val name = "r%05d.%s".format(number + 1, extension)
-        zip.put("OEBPS/images/$name", bytes)
-        val cover = if (number == header.coverResource) "cover-image" else null
-        manifest += Item("r$number", "images/$name", mediaType, cover)
-        "../images/$name"
-    }
-
     private fun part(number: Int, mediaType: String): String? {
         if (number in parts) return parts[number]
         val extension = when (mediaType) { "text/css" -> "css"; "image/svg+xml" -> "svg"; else -> null }
@@ -269,25 +259,12 @@ private class Kf8EpubWriter(private val container: MobiContainer, private val bo
             parts[number] = null
             return null
         }
-        zip.put("OEBPS/parts/$name", withLinks(content))
-        manifest += Item("p$number", "parts/$name", mediaType)
+        epub.put("parts/$name", withLinks(content))
+        epub.item("p$number", "parts/$name", mediaType)
         return parts[number]
     }
 
-    private fun typeOf(b: ByteArray): Pair<String, String>? = when {
-        b.size < 12 -> null
-        b.u8(0) == 0xff && b.u8(1) == 0xd8 -> "jpg" to "image/jpeg"
-        b.hasMagic("PNG", 1) -> "png" to "image/png"
-        b.hasMagic("GIF8") -> "gif" to "image/gif"
-        b.hasMagic("BM") -> "bmp" to "image/bmp"
-        b.hasMagic("RIFF") && b.hasMagic("WEBP", 8) -> "webp" to "image/webp"
-        b.hasMagic("OTTO") -> "otf" to "font/otf"
-        b.hasMagic("wOFF") -> "woff" to "font/woff"
-        b.u32(0) == 0x00010000L || b.hasMagic("true") -> "ttf" to "font/ttf"
-        else -> null
-    }
-
-    // ── Contents and package ──────────────────────────────────────────────
+    // ── Contents ──────────────────────────────────────────────
 
     private fun contents(): List<TocEntry> {
         // A book without usable contents can still be read.
@@ -306,55 +283,8 @@ private class Kf8EpubWriter(private val container: MobiContainer, private val bo
         return entries(null, 1)
     }
 
-    private fun nav(toc: List<TocEntry>): String = buildString {
-        append(XML_DECLARATION)
-        append("<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n")
-        // Never an empty section: the reader can't turn the page from one.
-        val start = sectionFiles[sectionFiles.indices.first { !book.isEmpty(it) }]
-        append("<head><title>${escapeXml(header.title)}</title></head>\n<body><nav epub:type=\"toc\" id=\"toc\">")
-        fun list(entries: List<TocEntry>) {
-            append("<ol>\n")
-            for (e in entries) {
-                val target = e.position?.let { targets[it] } ?: start
-                append("<li><a href=\"text/${escapeXml(target)}\">${escapeXml(e.label.ifEmpty { "Untitled" })}</a>")
-                if (e.children.isNotEmpty()) list(e.children)
-                append("</li>\n")
-            }
-            append("</ol>")
-        }
-        list(toc.ifEmpty { listOf(TocEntry(header.title, null, emptyList())) })
-        append("</nav></body>\n</html>\n")
-    }
-
-    private fun packageDocument(cover: String?): String = buildString {
-        append(XML_DECLARATION)
-        append("<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\">\n")
-        append("<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
-        append("<dc:identifier id=\"uid\">urn:x-mobi:${header.uid}</dc:identifier>\n")
-        append("<dc:title>${escapeXml(header.title)}</dc:title>\n")
-        header.authors.forEach { append("<dc:creator>${escapeXml(it)}</dc:creator>\n") }
-        append("<dc:language>${escapeXml(header.language)}</dc:language>\n")
-        append("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>\n")
-        if (cover != null) append("<meta name=\"cover\" content=\"r${header.coverResource}\"/>\n")
-        append("</metadata>\n<manifest>\n")
-        append("<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n")
-        sectionFiles.forEachIndexed { i, file ->
-            val type = if (file.endsWith(".xhtml")) "application/xhtml+xml" else "text/html"
-            append("<item id=\"s$i\" href=\"text/$file\" media-type=\"$type\"/>\n")
-        }
-        manifest.forEach {
-            append("<item id=\"${it.id}\" href=\"${it.path}\" media-type=\"${it.mediaType}\"")
-            if (it.properties != null) append(" properties=\"${it.properties}\"")
-            append("/>\n")
-        }
-        append(if (header.rightToLeft) "</manifest>\n<spine page-progression-direction=\"rtl\">\n" else "</manifest>\n<spine>\n")
-        sectionFiles.indices.forEach { append(if (book.isEmpty(it)) "<itemref idref=\"s$it\" linear=\"no\"/>\n" else "<itemref idref=\"s$it\"/>\n") }
-        append("</spine>\n</package>\n")
-    }
-
     private companion object {
         const val MAX_TOC_DEPTH = 16
-        const val XML_DECLARATION = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
         val TOP_OF_PAGE = setOf("html", "head", "title", "meta", "link", "style", "body")
 
         val POSITION_LINK = Regex("kindle:pos:fid:([0-9A-Va-v]{1,6}):off:([0-9A-Va-v]{1,10})")

@@ -235,7 +235,7 @@ class KindleToEpubTest {
     fun `books that can't be opened say why`() {
         val page: KindleBookBuilder.() -> Unit = { section(open, close, "<p>x</p>") }
         assertEquals(Reason.PROTECTED, reason(book { page(); encryption = 2 }))
-        assertEquals(Reason.OLD_FORMAT, reason(book { page(); version = 6 }))
+
         assertEquals(Reason.DAMAGED, reason(book { page(); compression = 5 }))
         assertEquals(Reason.DAMAGED, reason(folder.newFile().apply { writeText("not a book") }))
         val big = book { section(open, close, "<p>" + "x".repeat(9000) + "</p>") }

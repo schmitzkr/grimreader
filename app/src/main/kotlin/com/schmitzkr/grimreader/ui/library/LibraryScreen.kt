@@ -55,6 +55,7 @@ import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.FilterPill
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -259,7 +260,7 @@ fun LibraryScreen(
             Text(
                 titleOverride ?: "Library",
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp),
+                modifier = Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp).screenTitle(),
             )
             if (onOpenSearch != null) {
                 IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, "Search") }

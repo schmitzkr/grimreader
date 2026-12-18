@@ -86,6 +86,7 @@ import com.schmitzkr.grimreader.playback.PlayerController
 import com.schmitzkr.grimreader.ui.formatClock
 import com.schmitzkr.grimreader.ui.formatShort
 import com.schmitzkr.grimreader.ui.formatSpeed
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlin.math.roundToInt
 import javax.inject.Inject
@@ -129,6 +130,7 @@ fun PlayerScreen(onBack: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             Text(
                 state.title,
                 style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.screenTitle(),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

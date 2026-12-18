@@ -87,6 +87,7 @@ import com.schmitzkr.grimreader.ui.theme.Accent
 import com.schmitzkr.grimreader.ui.theme.isDarkTheme
 import com.schmitzkr.grimreader.ui.theme.onColorFor
 import com.schmitzkr.grimreader.ui.theme.resolveColor
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -170,7 +171,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 160.dp),
     ) {
-        item { Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp)) }
+        item { Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp).screenTitle()) }
 
         item { SectionLabel("Account", Modifier.padding(0.dp)) }
         item {

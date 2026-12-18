@@ -109,7 +109,9 @@ private fun grimScheme(dark: Boolean, accent: Color, oledBlack: Boolean): ColorS
             onBackground = onSurface,
             surfaceVariant = if (oledBlack) Color(0xFF0F0F0F) else Color(0xFF242424),
             onSurfaceVariant = Color(0xFFA3A3A3),
-            outline = Color(0xFF3A3A3A),
+            // 3:1 against the surface and the cards, the least a control's
+            // boundary needs; outlineVariant stays a decorative hairline.
+            outline = Color(0xFF6A6A6A),
             outlineVariant = if (oledBlack) Color(0xFF1C1C1C) else Color(0xFF262626),
             surfaceTint = Color.Transparent,
             inverseSurface = LightSurfaceContainerHighest,
@@ -122,6 +124,19 @@ private fun grimScheme(dark: Boolean, accent: Color, oledBlack: Boolean): ColorS
             surfaceContainer = if (oledBlack) Color(0xFF050505) else Color(0xFF181818),
             surfaceContainerHigh = if (oledBlack) Color(0xFF0A0A0A) else Color(0xFF1E1E1E),
             surfaceContainerHighest = if (oledBlack) Color(0xFF0F0F0F) else Color(0xFF242424),
+            // The fixed roles default to the library's baseline purple.
+            primaryFixed = accent,
+            primaryFixedDim = accent,
+            onPrimaryFixed = onA,
+            onPrimaryFixedVariant = onA,
+            secondaryFixed = accent,
+            secondaryFixedDim = accent,
+            onSecondaryFixed = onA,
+            onSecondaryFixedVariant = onA,
+            tertiaryFixed = accent,
+            tertiaryFixedDim = accent,
+            onTertiaryFixed = onA,
+            onTertiaryFixedVariant = onA,
         )
     } else {
         val surface = Color(0xFFF6F6F6)
@@ -146,7 +161,7 @@ private fun grimScheme(dark: Boolean, accent: Color, oledBlack: Boolean): ColorS
             onBackground = onSurface,
             surfaceVariant = LightSurfaceContainerHighest,
             onSurfaceVariant = Color(0xFF5C5C5C),
-            outline = Color(0xFFBDBDBD),
+            outline = Color(0xFF808080),
             outlineVariant = Color(0xFFDADADA),
             surfaceTint = Color.Transparent,
             inverseSurface = DarkSurfaceBright,
@@ -159,6 +174,19 @@ private fun grimScheme(dark: Boolean, accent: Color, oledBlack: Boolean): ColorS
             surfaceContainer = Color(0xFFECECEC),
             surfaceContainerHigh = Color(0xFFE6E6E6),
             surfaceContainerHighest = LightSurfaceContainerHighest,
+            // The fixed roles default to the library's baseline purple.
+            primaryFixed = accent,
+            primaryFixedDim = accent,
+            onPrimaryFixed = onA,
+            onPrimaryFixedVariant = onA,
+            secondaryFixed = accent,
+            secondaryFixedDim = accent,
+            onSecondaryFixed = onA,
+            onSecondaryFixedVariant = onA,
+            tertiaryFixed = accent,
+            tertiaryFixedDim = accent,
+            onTertiaryFixed = onA,
+            onTertiaryFixedVariant = onA,
         )
     }
 }

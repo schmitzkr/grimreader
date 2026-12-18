@@ -49,6 +49,7 @@ import com.schmitzkr.grimreader.data.DownloadStatus
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.formatBytes
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
@@ -77,7 +78,7 @@ fun DownloadsScreen(onBack: (() -> Unit)? = null, onOpenBook: (Long) -> Unit, vm
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             }
             Column(Modifier.weight(1f)) {
-                Text("Downloads", style = MaterialTheme.typography.headlineMedium)
+                Text("Downloads", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.screenTitle())
                 Text(
                     if (entries.isEmpty()) "Nothing on this device" else "${entries.count { it.isDone }} on this device · ${formatBytes(total)}",
                     style = MaterialTheme.typography.bodySmall,

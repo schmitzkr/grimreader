@@ -384,6 +384,9 @@ private fun MainShell(vm: RootViewModel) {
                         destination?.hierarchy?.any { it.route == tab.route } == true
                     }?.route,
                     onSelect = { route -> nav.navigateToTab(route) },
+                    // The same cap as the mini player above it, so the bar
+                    // does not stretch across a tablet.
+                    modifier = Modifier.widthIn(max = 560.dp),
                 )
             }
             }

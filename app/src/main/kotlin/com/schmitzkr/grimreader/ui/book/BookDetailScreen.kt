@@ -88,6 +88,7 @@ import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.MessageSnackbar
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.screenTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -354,7 +355,7 @@ fun BookDetailScreen(
                         downloaded = downloadStates[book.id]?.isDone == true,
                     )
                     Spacer(Modifier.height(20.dp))
-                    Text(book.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    Text(book.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, modifier = Modifier.screenTitle())
                     book.displaySubtitle?.let {
                         Text(
                             it,

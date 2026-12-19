@@ -125,6 +125,9 @@ Needs JDK 21 and an Android SDK with platform 37.1.
 To try a build without a server of your own, see the
 [test environment guide](docs/test-environment.md).
 
+Sending a change? [CONTRIBUTING.md](CONTRIBUTING.md) says what a pull
+request needs.
+
 `core` is a plain Kotlin module (models, the Grimmory client, timeline
 maths) with no Android in it; `app` is the Compose app.
 

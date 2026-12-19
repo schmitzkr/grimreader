@@ -41,6 +41,8 @@ Then try the change in the app. What to try depends on what you touched:
 
 ## The pull request
 
+The description box starts with a short template; fill in its headings.
+
 - **Title** in conventional-commit form, for example
   `fix(reader): keep the place after a rotation`. Pull requests are
   squash-merged, so the title becomes the commit on `main`.

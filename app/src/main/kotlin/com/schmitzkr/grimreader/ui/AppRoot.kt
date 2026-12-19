@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -59,6 +58,7 @@ import androidx.navigation.navArgument
 import com.schmitzkr.grimreader.data.AppState
 import com.schmitzkr.grimreader.ui.auth.LoginScreen
 import com.schmitzkr.grimreader.ui.book.BookDetailScreen
+import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.FloatingNavBar
 import com.schmitzkr.grimreader.ui.components.NavItem
 import com.schmitzkr.grimreader.ui.home.HomeScreen
@@ -129,7 +129,7 @@ fun AppRoot(vm: RootViewModel) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         when (val s = state) {
             AppState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                BusyIndicator()
             }
             AppState.NeedsServer -> ServerUrlScreen()
             is AppState.SignedOut -> LoginScreen(sessionExpired = s.sessionExpired)

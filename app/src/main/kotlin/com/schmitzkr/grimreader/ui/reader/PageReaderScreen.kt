@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,9 +105,11 @@ import com.schmitzkr.grimreader.data.RemoteResolution
 import com.schmitzkr.grimreader.data.SessionKind
 import com.schmitzkr.grimreader.data.SessionRepository
 import com.schmitzkr.grimreader.data.Settings
+import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.MessageSnackbar
+import com.schmitzkr.grimreader.ui.components.ReaderLoadingIndicator
 import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.schmitzkr.grimreader.core.series.SeriesNeighbours
@@ -734,7 +735,9 @@ fun PageReaderScreen(
         }
 
         if (state.exiting) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
+                ReaderLoadingIndicator()
+            }
         }
         state.syncError?.let {
             MessageSnackbar("Could not sync reading progress: $it", onDismiss = vm::clearSyncError, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
@@ -874,7 +877,7 @@ private fun PdfPage(pages: PdfPages, index: Int, night: Boolean) {
     }
     val b = bitmap
     if (b == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BusyIndicator() }
     } else {
         Image(
             bitmap = b.asImageBitmap(),

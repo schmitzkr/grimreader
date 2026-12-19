@@ -58,7 +58,7 @@ data class DownloadState(
     val title: String,
     val author: String,
     val status: DownloadStatus,
-    val fraction: Float = 0f,
+    val fraction: Float? = null,
     val bytes: Long = 0,
     val error: String? = null,
 ) {
@@ -271,6 +271,7 @@ class DownloadManager @Inject constructor(
                 else fetch(url, target) { partial ->
                     updateOwned(bookId, job) { it.copy(fraction = (i + partial) / targets.size) }
                 }
+                // A finished track or page counts even when its response gave no size.
                 updateOwned(bookId, job) { it.copy(fraction = (i + 1f) / targets.size) }
             }
             // A cancel landing after the last file must not leave a record that

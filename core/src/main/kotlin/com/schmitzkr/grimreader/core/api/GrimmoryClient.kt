@@ -12,11 +12,8 @@ import com.schmitzkr.grimreader.core.model.SeriesCoverBook
 import com.schmitzkr.grimreader.core.model.ServerBook
 import com.schmitzkr.grimreader.core.model.Shelf
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -24,11 +21,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -651,6 +646,8 @@ class GrimmoryClient(
      * the meantime (a download manager replacing a cancelled book does) --
      * deleting by path then could hit a successor's file of the same name.
      * A non-2xx answer throws [HttpException] with up to 64 KiB of the body.
+     * Progress starts at zero when the response reports a positive length.
+     * Responses without a known length do not report a fraction.
      */
     suspend fun downloadToFile(url: String, target: File, onProgress: (Float) -> Unit = {}): Long =
         withCall(Request.Builder().url(url).build().also { requireServerOrigin(it.url) }) { response ->
@@ -662,6 +659,7 @@ class GrimmoryClient(
             val temp = partFile(target)
             var written = 0L
             try {
+                if (total > 0) onProgress(0f)
                 body.byteStream().use { input ->
                     temp.outputStream().use { output ->
                         val buffer = ByteArray(COPY_BUFFER)
@@ -683,34 +681,8 @@ class GrimmoryClient(
             written
         }
 
-    /**
-     * Runs [block] on IO with the response to [request], tying the OkHttp
-     * call's life to the calling coroutine's: a watcher cancels the call the
-     * moment the job is cancelled, whether the call is still connecting or
-     * mid-body. OkHttp then fails the blocked read with an IOException,
-     * which is re-thrown as the cancellation it really is.
-     */
-    private suspend fun <T> withCall(request: Request, block: suspend (Response) -> T): T = coroutineScope {
-        val call = okHttp.newCall(request)
-        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                awaitCancellation()
-            } finally {
-                // A no-op once the call has completed normally.
-                call.cancel()
-            }
-        }
-        try {
-            withContext(Dispatchers.IO) { call.execute().use { block(it) } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            throw e
-        } finally {
-            watcher.cancel()
-        }
-    }
+    private suspend fun <T> withCall(request: Request, block: suspend (Response) -> T): T =
+        okHttp.newCall(request).withCancellableResponse(block)
 
     /** Stores a fresh login or refresh result; a new session is never an expired one. */
     fun storeTokens(tokens: AuthTokens) {

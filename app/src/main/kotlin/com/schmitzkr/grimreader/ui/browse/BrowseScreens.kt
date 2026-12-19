@@ -30,7 +30,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +62,7 @@ import com.schmitzkr.grimreader.ui.components.BookGrid
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
+import com.schmitzkr.grimreader.ui.components.RefreshableContent
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.friendlyError
 import com.schmitzkr.grimreader.ui.components.screenTitle
@@ -197,7 +197,7 @@ fun BrowseScreen(
                 secondaryLabel = if (hasDownloads) "View downloads" else null,
                 onSecondary = if (hasDownloads) onOpenDownloads else null,
             )
-            is Loaded.Ready -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
+            is Loaded.Ready -> RefreshableContent(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
                 when (section) {
                     0 -> SeriesList(s.value.series, vm::coverUrl, onOpenSeries)
                     1 -> AuthorsList(s.value.authors, vm::photoUrl, onOpenAuthor)
@@ -385,7 +385,7 @@ fun TitledBookList(
         when (val s = state) {
             Loaded.Loading -> LoadingState()
             is Loaded.Error -> ErrorState(s.message, onRetry = { start(vm) })
-            is Loaded.Ready -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
+            is Loaded.Ready -> RefreshableContent(isRefreshing = s.refreshing, onRefresh = vm::refresh) {
                 if (s.value.isEmpty()) EmptyState("Nothing here.") else BookGrid(
                     books = s.value,
                     coverUrl = vm::coverUrl,

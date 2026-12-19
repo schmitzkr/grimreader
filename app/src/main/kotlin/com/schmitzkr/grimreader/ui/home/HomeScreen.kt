@@ -25,14 +25,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,10 +74,12 @@ import com.schmitzkr.grimreader.ui.adaptive.WindowWidth
 import com.schmitzkr.grimreader.ui.adaptive.rememberWindowWidth
 import com.schmitzkr.grimreader.ui.components.BookRow
 import com.schmitzkr.grimreader.ui.components.BookTile
+import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.CoverAction
 import com.schmitzkr.grimreader.ui.components.EmptyState
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.LoadingState
+import com.schmitzkr.grimreader.ui.components.RefreshableContent
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.components.UpdateBanner
 import com.schmitzkr.grimreader.ui.friendlyError
@@ -363,7 +363,7 @@ fun HomeScreen(
 
     when (val s = state) {
         HomeUiState.Loading -> LoadingState()
-        is HomeUiState.Offline -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.retry() }) {
+        is HomeUiState.Offline -> RefreshableContent(isRefreshing = s.refreshing, onRefresh = { vm.retry() }) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = if (wide) 144.dp else 120.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -407,7 +407,7 @@ fun HomeScreen(
                 }
             }
         }
-        is HomeUiState.Ready -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.retry() }) {
+        is HomeUiState.Ready -> RefreshableContent(isRefreshing = s.refreshing, onRefresh = { vm.retry() }) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 160.dp),
@@ -523,7 +523,7 @@ private fun OfflineBanner(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (connecting) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                BusyIndicator(Modifier.size(22.dp))
             } else {
                 Icon(
                     Icons.Rounded.CloudOff,

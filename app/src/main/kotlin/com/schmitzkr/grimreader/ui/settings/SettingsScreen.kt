@@ -45,7 +45,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,9 +80,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.LaunchedEffect
 import com.schmitzkr.grimreader.ui.adaptive.ReadableWidth
+import com.schmitzkr.grimreader.ui.components.BusyIndicator
 import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.ReaperArt
 import com.schmitzkr.grimreader.ui.components.SectionLabel
+import com.schmitzkr.grimreader.ui.components.TransferProgressIndicator
+import com.schmitzkr.grimreader.ui.components.downloadPercent
 import com.schmitzkr.grimreader.ui.theme.Accent
 import com.schmitzkr.grimreader.ui.theme.isDarkTheme
 import com.schmitzkr.grimreader.ui.theme.onColorFor
@@ -366,7 +368,10 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                             Text(
                                 when {
                                     u is UpdateState.Available -> "${u.release.version} is available · what's new"
-                                    u is UpdateState.Downloading -> "Downloading ${u.release.version}… ${(u.fraction * 100).toInt()}%"
+                                    u is UpdateState.Downloading -> {
+                                        val percent = downloadPercent(u.fraction)?.let { " $it%" }.orEmpty()
+                                        "Downloading ${u.release.version}…$percent"
+                                    }
                                     u is UpdateState.Failed -> "Update failed: ${u.message}"
                                     u is UpdateState.Checking -> "Checking for updates…"
                                     latest != null -> "Up to date · what's new"
@@ -378,7 +383,8 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                         trailingContent = {
                             when (u) {
                                 is UpdateState.Available -> Button(onClick = { vm.installUpdate(u.release) }) { Text("Update") }
-                                is UpdateState.Downloading, UpdateState.Checking -> Unit
+                                is UpdateState.Downloading -> Unit
+                                UpdateState.Checking -> BusyIndicator(Modifier.size(24.dp), description = "Checking for updates")
                                 is UpdateState.Failed -> TextButton(onClick = vm::checkForUpdates) { Text("Retry") }
                                 else -> TextButton(onClick = vm::checkForUpdates) { Text("Check") }
                             }
@@ -387,10 +393,9 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                         modifier = Modifier.clickable { whatsNew = true },
                     )
                     if (u is UpdateState.Downloading) {
-                        LinearProgressIndicator(
-                            progress = { u.fraction },
+                        TransferProgressIndicator(
+                            progress = u.fraction,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(4.dp),
-                            drawStopIndicator = {},
                         )
                     }
                     HorizontalDivider()

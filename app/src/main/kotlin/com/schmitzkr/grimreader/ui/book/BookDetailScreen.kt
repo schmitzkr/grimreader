@@ -87,8 +87,9 @@ import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.MessageSnackbar
 import com.schmitzkr.grimreader.ui.components.SectionLabel
-import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.downloadPercent
 import com.schmitzkr.grimreader.ui.components.screenTitle
+import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -492,7 +493,9 @@ fun BookDetailScreen(
                             dl.isActive -> OutlinedButton(onClick = { vm.downloads.cancel(book.id) }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Rounded.Close, null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (dl.status == DownloadStatus.QUEUED) "Waiting… · Cancel" else "Downloading ${(dl.fraction * 100).toInt()}% · Cancel")
+                                val label = if (dl.status == DownloadStatus.QUEUED) "Waiting…"
+                                else downloadPercent(dl.fraction)?.let { "Downloading $it%" } ?: "Downloading…"
+                                Text("$label · Cancel")
                             }
                             else -> OutlinedButton(onClick = { removeConfirm = dl.bytes }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Rounded.DownloadDone, null)

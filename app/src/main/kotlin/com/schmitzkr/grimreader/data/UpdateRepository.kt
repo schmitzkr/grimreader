@@ -8,14 +8,15 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.schmitzkr.grimreader.BuildConfig
+import com.schmitzkr.grimreader.core.api.withCancellableResponse
 import com.schmitzkr.grimreader.core.update.isNewerVersion
 import com.schmitzkr.grimreader.core.update.parseVersion
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -44,7 +45,7 @@ sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data class Available(val release: Release) : UpdateState
-    data class Downloading(val release: Release, val fraction: Float) : UpdateState
+    data class Downloading(val release: Release, val fraction: Float? = null) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
 
@@ -87,58 +88,77 @@ class UpdateRepository @Inject constructor(
     }
 
     suspend fun check() {
-        if (_state.value is UpdateState.Downloading) return
-        _state.value = UpdateState.Checking
-        val release = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
-            .onFailure { Log.w(TAG, "Update check failed", it) }
-            .getOrNull()
-        settings.setLastUpdateCheck(Instant.now())
-        if (release == null) {
-            _state.value = UpdateState.Idle
-            return
+        val previous = startOperation(UpdateState.Checking) ?: return
+        var result = previous
+        try {
+            val release = try {
+                fetchLatest()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Update check failed", e)
+                null
+            }
+            settings.setLastUpdateCheck(Instant.now())
+            if (release == null) {
+                result = UpdateState.Idle
+                return
+            }
+            _latest.value = release
+            val current = parseVersion(installedVersion)
+            val latest = parseVersion(release.version)
+            result = if (!isDevBuild && current != null && latest != null &&
+                isNewerVersion(latest, current) && release.apkUrl != null
+            ) UpdateState.Available(release) else UpdateState.Idle
+        } finally {
+            _state.value = result
         }
-        _latest.value = release
-        val current = parseVersion(installedVersion)
-        val latest = parseVersion(release.version)
-        _state.value = if (!isDevBuild && current != null && latest != null &&
-            isNewerVersion(latest, current) && release.apkUrl != null
-        ) UpdateState.Available(release) else UpdateState.Idle
+    }
+
+    private fun startOperation(next: UpdateState): UpdateState? {
+        val previous = _state.value
+        if (previous == UpdateState.Checking || previous is UpdateState.Downloading) return null
+        return if (_state.compareAndSet(previous, next)) previous else null
     }
 
     /** Clears a failure message. An available update is never dismissed here: it stays until installed. */
     fun dismiss() {
-        if (_state.value is UpdateState.Failed) _state.value = UpdateState.Idle
+        val state = _state.value
+        if (state is UpdateState.Failed) _state.compareAndSet(state, UpdateState.Idle)
     }
 
     /** Downloads the APK and opens the installer; the user finishes there. */
     suspend fun install(release: Release) {
         val url = release.apkUrl ?: return
+        if (startOperation(UpdateState.Downloading(release)) == null) return
+        val dir = File(context.cacheDir, "updates")
+        val file = File(dir, "grimreader-${release.version}.apk")
         try {
-            val file = withContext(Dispatchers.IO) {
-                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val target = File(dir, "grimreader-${release.version}.apk")
-                http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                    if (!response.isSuccessful) error("Download failed (${response.code})")
-                    val body = response.body ?: error("Empty download")
-                    val total = body.contentLength()
-                    var read = 0L
-                    body.byteStream().use { input ->
-                        target.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                output.write(buffer, 0, n)
-                                read += n
+            http.newCall(Request.Builder().url(url).build()).withCancellableResponse { response ->
+                if (!response.isSuccessful) error("Download failed (${response.code})")
+                dir.mkdirs()
+                val body = response.body
+                val total = body.contentLength()
+                if (total > 0) _state.value = UpdateState.Downloading(release, 0f)
+                var read = 0L
+                body.byteStream().use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            read += n
+                            if (total > 0) {
                                 _state.value = UpdateState.Downloading(
                                     release,
-                                    if (total > 0) (read.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                                    (read.toFloat() / total).coerceIn(0f, 1f),
                                 )
                             }
                         }
                     }
                 }
-                target
             }
             verifyApk(file)?.let { problem ->
                 file.delete()
@@ -154,7 +174,8 @@ class UpdateRepository @Inject constructor(
             )
             _state.value = UpdateState.Available(release)
         } catch (e: CancellationException) {
-            // A cancelled scope is not a failed install: leave the state alone.
+            file.delete()
+            _state.value = UpdateState.Available(release)
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Update install failed", e)
@@ -212,16 +233,16 @@ class UpdateRepository @Inject constructor(
         return sigs.orEmpty().map { it.toCharsString() }.toSet()
     }
 
-    private fun fetchLatest(): Release {
+    private suspend fun fetchLatest(): Release {
         val request = Request.Builder()
             .url("https://api.github.com/repos/$REPO/releases/latest")
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "GrimReader/$installedVersion")
             .build()
-        http.newCall(request).execute().use { response ->
+        return http.newCall(request).withCancellableResponse { response ->
             if (!response.isSuccessful) error("GitHub answered ${response.code}")
             val body = json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
-            return body.toRelease()
+            body.toRelease()
         }
     }
 

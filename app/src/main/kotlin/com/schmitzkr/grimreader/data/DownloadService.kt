@@ -86,11 +86,13 @@ class DownloadService : Service() {
         }
         val first = active.first()
         val title = if (active.size == 1) first.title else "Downloading ${active.size} books"
-        val fraction = active.map { it.fraction }.average().toFloat()
-        val text = if (active.size == 1) {
-            if (first.status == DownloadStatus.QUEUED) "Waiting…" else "${(first.fraction * 100).toInt()}%"
-        } else {
-            "${first.title} and ${active.size - 1} more · ${(fraction * 100).toInt()}%"
+        val fractions = active.mapNotNull { it.fraction }
+        val percent = if (fractions.size == active.size) (fractions.average() * 100).toInt() else null
+        val progressText = if (percent != null && percent > 0) "$percent%" else "Downloading…"
+        val text = when {
+            active.size > 1 -> "${first.title} and ${active.size - 1} more · $progressText"
+            first.status == DownloadStatus.QUEUED -> "Waiting…"
+            else -> progressText
         }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -105,7 +107,7 @@ class DownloadService : Service() {
             .setSmallIcon(R.drawable.ic_notification_download)
             .setContentTitle(title)
             .setContentText(text)
-            .setProgress(100, (fraction * 100).toInt(), first.status == DownloadStatus.QUEUED)
+            .setProgress(100, percent ?: 0, percent == null)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)

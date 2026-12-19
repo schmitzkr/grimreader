@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import com.schmitzkr.grimreader.ui.adaptive.ReadableWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,10 +86,10 @@ import com.schmitzkr.grimreader.ui.components.BookRow
 import com.schmitzkr.grimreader.ui.components.ErrorState
 import com.schmitzkr.grimreader.ui.components.LoadingState
 import com.schmitzkr.grimreader.ui.components.MessageSnackbar
-import com.schmitzkr.grimreader.ui.components.BookProgressIndicator
 import com.schmitzkr.grimreader.ui.components.SectionLabel
-import com.schmitzkr.grimreader.ui.friendlyError
+import com.schmitzkr.grimreader.ui.components.downloadPercent
 import com.schmitzkr.grimreader.ui.components.screenTitle
+import com.schmitzkr.grimreader.ui.friendlyError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -393,16 +395,15 @@ fun BookDetailScreen(
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    val isListeningProgress = isCurrent && playback.durationMs > 0
-                    val progress = if (isListeningProgress) playback.progress.toDouble()
+                    val progress = if (isCurrent && playback.durationMs > 0) playback.progress.toDouble()
                     else book.normalizedReadProgress
                     if (book.isFinished) {
                         Text("Finished", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     } else if (progress != null && progress > 0) {
-                        BookProgressIndicator(
+                        LinearProgressIndicator(
                             progress = { progress.toFloat() },
-                            modifier = Modifier.fillMaxWidth(),
-                            isAudiobook = book.isAudiobook || isListeningProgress,
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(MaterialTheme.shapes.extraSmall),
+                            drawStopIndicator = {},
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -492,13 +493,9 @@ fun BookDetailScreen(
                             dl.isActive -> OutlinedButton(onClick = { vm.downloads.cancel(book.id) }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Rounded.Close, null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(
-                                    when {
-                                        dl.status == DownloadStatus.QUEUED -> "Waiting… · Cancel"
-                                        dl.fraction <= 0f -> "Downloading… · Cancel"
-                                        else -> "Downloading ${(dl.fraction * 100).toInt()}% · Cancel"
-                                    }
-                                )
+                                val label = if (dl.status == DownloadStatus.QUEUED) "Waiting…"
+                                else downloadPercent(dl.fraction)?.let { "Downloading $it%" } ?: "Downloading…"
+                                Text("$label · Cancel")
                             }
                             else -> OutlinedButton(onClick = { removeConfirm = dl.bytes }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Rounded.DownloadDone, null)

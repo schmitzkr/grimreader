@@ -44,7 +44,7 @@ fun UpdateBanner(
                     Spacer(Modifier.height(8.dp))
                     TransferProgressIndicator(
                         progress = state.fraction,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(4.dp),
                     )
                 }
                 is UpdateState.Available -> {

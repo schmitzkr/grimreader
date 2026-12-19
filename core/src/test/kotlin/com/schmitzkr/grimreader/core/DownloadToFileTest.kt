@@ -60,7 +60,22 @@ class DownloadToFileTest {
         assertEquals(payload.size.toLong(), written)
         assertArrayEquals(payload, target.readBytes())
         assertFalse(GrimmoryClient.partFile(target).exists())
+        assertEquals(0f, fractions.first())
         assertEquals(1f, fractions.last())
+    }
+
+    @Test
+    fun `an unknown length transfers the file without reporting a fraction`() = runBlocking {
+        val payload = ByteArray(40_000) { it.toByte() }
+        server.enqueue(MockResponse().setChunkedBody(Buffer().write(payload), 8_192))
+        val target = File(dir, "track.mp3")
+        val fractions = mutableListOf<Float>()
+
+        val written = client.downloadToFile(url(), target) { fractions += it }
+
+        assertEquals(payload.size.toLong(), written)
+        assertArrayEquals(payload, target.readBytes())
+        assertTrue(fractions.isEmpty())
     }
 
     @Test
@@ -75,7 +90,9 @@ class DownloadToFileTest {
         )
         val target = File(dir, "book.epub")
         val firstBytes = CompletableDeferred<Unit>()
-        val job = launch { client.downloadToFile(url(), target) { firstBytes.complete(Unit) } }
+        val job = launch {
+            client.downloadToFile(url(), target) { if (it > 0f) firstBytes.complete(Unit) }
+        }
         firstBytes.await()
 
         val started = System.nanoTime()

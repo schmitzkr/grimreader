@@ -58,7 +58,7 @@ data class DownloadState(
     val title: String,
     val author: String,
     val status: DownloadStatus,
-    val fraction: Float = 0f,
+    val fraction: Float? = null,
     val bytes: Long = 0,
     val error: String? = null,
 ) {
@@ -268,10 +268,13 @@ class DownloadManager @Inject constructor(
                 // A file is only ever renamed into place once complete, so an
                 // existing one is a finished piece of an interrupted download.
                 bytes += if (target.isFile && target.length() > 0) target.length()
-                else fetch(url, target) { partial ->
-                    updateOwned(bookId, job) { it.copy(fraction = (i + partial) / targets.size) }
+                else {
+                    // Each new track or page has its own response and size.
+                    updateOwned(bookId, job) { it.copy(fraction = null) }
+                    fetch(url, target) { partial ->
+                        updateOwned(bookId, job) { it.copy(fraction = (i + partial) / targets.size) }
+                    }
                 }
-                updateOwned(bookId, job) { it.copy(fraction = (i + 1f) / targets.size) }
             }
             // A cancel landing after the last file must not leave a record that
             // claims the (now doomed, or already replaced) directory is complete.

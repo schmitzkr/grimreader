@@ -85,6 +85,7 @@ import com.schmitzkr.grimreader.ui.components.GrimCard
 import com.schmitzkr.grimreader.ui.components.ReaperArt
 import com.schmitzkr.grimreader.ui.components.SectionLabel
 import com.schmitzkr.grimreader.ui.components.TransferProgressIndicator
+import com.schmitzkr.grimreader.ui.components.downloadPercent
 import com.schmitzkr.grimreader.ui.theme.Accent
 import com.schmitzkr.grimreader.ui.theme.isDarkTheme
 import com.schmitzkr.grimreader.ui.theme.onColorFor
@@ -368,7 +369,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                                 when {
                                     u is UpdateState.Available -> "${u.release.version} is available · what's new"
                                     u is UpdateState.Downloading -> {
-                                        val percent = u.fraction?.let { " ${(it * 100).toInt()}%" }.orEmpty()
+                                        val percent = downloadPercent(u.fraction)?.let { " $it%" }.orEmpty()
                                         "Downloading ${u.release.version}…$percent"
                                     }
                                     u is UpdateState.Failed -> "Update failed: ${u.message}"
@@ -394,7 +395,7 @@ fun SettingsScreen(onOpenStats: () -> Unit, onOpenDownloads: () -> Unit, vm: Set
                     if (u is UpdateState.Downloading) {
                         TransferProgressIndicator(
                             progress = u.fraction,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(4.dp),
                         )
                     }
                     HorizontalDivider()

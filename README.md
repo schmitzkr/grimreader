@@ -17,7 +17,7 @@ digital library server. Kotlin and Jetpack Compose.
 
 - Connect to any Grimmory server, sign in with username and password or
   through your identity provider's SSO
-- Tested with Grimmory 3.5.0 and 3.6.0, and best on 3.6.0 or later: older
+- Tested with Grimmory 3.5.0, 3.6.0 and 3.7.0, and best on 3.6.0 or later: older
   servers can show the wrong number of finished audiobooks in your stats
 - Home with the server's own rows, plus Up next in series and Recently
   finished (each switchable off in Settings)

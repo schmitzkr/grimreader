@@ -112,7 +112,7 @@ class Settings internal constructor(private val context: Context, private val ci
 
     // ── Readers ───────────────────────────────────────────────────────────
 
-    // Comic options (direction, webtoon mode, fit, margin trim) per book or per series; see
+    // Comic options (direction, webtoon mode, fit, margin trim, pages a screen, cover alone) per book or per series; see
     // ComicOptions. The server's comic settings carry none of them, so they live
     // on the device. A book's keys are comic_<option>_<bookId>, the same the
     // direction always used; a series' are comic_series_<option>_<series key>.
@@ -120,12 +120,17 @@ class Settings internal constructor(private val context: Context, private val ci
     private fun seriesBool(name: String, series: String) = booleanPreferencesKey("comic_series_${name}_$series")
     private fun bookFit(bookId: Long) = stringPreferencesKey("comic_fit_$bookId")
     private fun seriesFit(series: String) = stringPreferencesKey("comic_series_fit_$series")
+    private fun bookPages(bookId: Long) = stringPreferencesKey("comic_pages_$bookId")
+    private fun seriesPages(series: String) = stringPreferencesKey("comic_series_pages_$series")
+    private fun pagesOf(name: String?) = name?.let { n -> ComicPages.entries.firstOrNull { it.name == n } }
 
     private fun Preferences.bookLevel(bookId: Long) = ComicOptionLevel(
         rtl = this[bookBool("rtl", bookId)],
         webtoon = this[bookBool("webtoon", bookId)],
         fit = this[bookFit(bookId)]?.let { n -> ComicFit.entries.firstOrNull { it.name == n } },
         trim = this[bookBool("trim", bookId)],
+        pages = pagesOf(this[bookPages(bookId)]),
+        coverAlone = this[bookBool("cover", bookId)],
     )
 
     private fun Preferences.seriesLevel(series: String) = ComicOptionLevel(
@@ -133,6 +138,8 @@ class Settings internal constructor(private val context: Context, private val ci
         webtoon = this[seriesBool("webtoon", series)],
         fit = this[seriesFit(series)]?.let { n -> ComicFit.entries.firstOrNull { it.name == n } },
         trim = this[seriesBool("trim", series)],
+        pages = pagesOf(this[seriesPages(series)]),
+        coverAlone = this[seriesBool("cover", series)],
     )
 
     private fun MutablePreferences.write(bookId: Long, series: String?, perSeries: Boolean, change: ComicOptionLevel) {
@@ -141,6 +148,8 @@ class Settings internal constructor(private val context: Context, private val ci
         change.webtoon?.let { this[if (toSeries) seriesBool("webtoon", series!!) else bookBool("webtoon", bookId)] = it }
         change.fit?.let { this[if (toSeries) seriesFit(series!!) else bookFit(bookId)] = it.name }
         change.trim?.let { this[if (toSeries) seriesBool("trim", series!!) else bookBool("trim", bookId)] = it }
+        change.pages?.let { this[if (toSeries) seriesPages(series!!) else bookPages(bookId)] = it.name }
+        change.coverAlone?.let { this[if (toSeries) seriesBool("cover", series!!) else bookBool("cover", bookId)] = it }
     }
 
     suspend fun comicOptions(bookId: Long, series: String?): ComicOptions {
@@ -158,12 +167,21 @@ class Settings internal constructor(private val context: Context, private val ci
      * follows the series from now on), or to the book alone.
      */
     suspend fun keepComicOptions(bookId: Long, series: String, perSeries: Boolean, current: ComicOptions) = store.edit { p ->
-        p.write(bookId, series, perSeries, ComicOptionLevel(current.rtl, current.webtoon, current.fit, current.trim))
+        p.write(bookId, series, perSeries, ComicOptionLevel(
+            rtl = current.rtl,
+            webtoon = current.webtoon,
+            fit = current.fit,
+            trim = current.trim,
+            pages = current.pages,
+            coverAlone = current.coverAlone,
+        ))
         if (perSeries) {
             p.remove(bookBool("rtl", bookId))
             p.remove(bookBool("webtoon", bookId))
             p.remove(bookFit(bookId))
             p.remove(bookBool("trim", bookId))
+            p.remove(bookPages(bookId))
+            p.remove(bookBool("cover", bookId))
         }
     }
 

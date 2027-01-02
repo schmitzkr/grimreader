@@ -2,6 +2,7 @@ package com.schmitzkr.grimreader.reader
 
 import com.schmitzkr.grimreader.data.ComicFit
 import com.schmitzkr.grimreader.data.ComicOptionLevel
+import com.schmitzkr.grimreader.data.ComicPages
 import com.schmitzkr.grimreader.data.comicSeriesKey
 import com.schmitzkr.grimreader.data.resolveComicOptions
 import org.junit.Assert.assertEquals
@@ -55,5 +56,21 @@ class ComicOptionsTest {
         assertFalse(resolveComicOptions(ComicOptionLevel(), ComicOptionLevel()).trim)
         assertTrue(resolveComicOptions(ComicOptionLevel(), ComicOptionLevel(trim = true)).trim)
         assertFalse(resolveComicOptions(ComicOptionLevel(trim = false), ComicOptionLevel(trim = true)).trim)
+    }
+
+    @Test fun `pages a screen and cover alone default to one page and a lone cover`() {
+        val o = resolveComicOptions(ComicOptionLevel(), null)
+        assertEquals(ComicPages.ONE, o.pages)
+        assertTrue(o.coverAlone)
+    }
+
+    @Test fun `pages a screen and cover alone follow the series unless the book sets them`() {
+        val series = ComicOptionLevel(pages = ComicPages.AUTO, coverAlone = false)
+        assertEquals(ComicPages.AUTO, resolveComicOptions(ComicOptionLevel(), series).pages)
+        assertFalse(resolveComicOptions(ComicOptionLevel(), series).coverAlone)
+        val own = resolveComicOptions(ComicOptionLevel(pages = ComicPages.TWO), series)
+        assertEquals(ComicPages.TWO, own.pages)
+        // A book with an option of its own no longer counts as following its series.
+        assertFalse(own.perSeries)
     }
 }

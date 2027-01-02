@@ -23,7 +23,7 @@ data class ProgressLoad<T>(
 sealed interface RemoteResolution<out T> {
     /** User has not moved and the server has a different position: jump there. */
     data class Jump<T>(val target: T) : RemoteResolution<T>
-    /** User moved while waiting: flush their latest buffered position. */
+    /** User moved while waiting, or the opening screen showed a further page: flush the latest buffered position. */
     data class Flush<T>(val value: T) : RemoteResolution<T>
     /** Saves are now unpaused; no jump or flush needed. */
     data object Ready : RemoteResolution<Nothing>
@@ -48,6 +48,7 @@ class ProgressSyncGate<T>(waitingForRemote: Boolean = false) {
     var userMoved: Boolean = false
         private set
     private var heldValue: T? = null
+    private var shownPastOpening: T? = null
 
     /**
      * Records a position update. Returns `true` iff the user has moved and no
@@ -55,6 +56,7 @@ class ProgressSyncGate<T>(waitingForRemote: Boolean = false) {
      * [value] to its saver).
      */
     fun onPositionChanged(value: T, isUserMove: Boolean): Boolean {
+        shownPastOpening = null
         if (isUserMove) userMoved = true
         if (!userMoved) return false
         if (waitingForRemote) {
@@ -62,6 +64,21 @@ class ProgressSyncGate<T>(waitingForRemote: Boolean = false) {
             return false
         }
         return true
+    }
+
+    /**
+     * The screen the book opened on also shows [value], further on than the
+     * place it opened at (the second of two pages side by side), so [value]
+     * has been read up to without a move. Saved as a move would be, except
+     * that while the server check runs it does not count as one: a different
+     * position from the server still wins.
+     */
+    fun onShownPastOpening(value: T): Boolean {
+        if (waitingForRemote && !userMoved) {
+            shownPastOpening = value
+            return false
+        }
+        return onPositionChanged(value, isUserMove = true)
     }
 
     /** Marks that the user explicitly moved (e.g. turned a page, jumped, or sought). */
@@ -79,11 +96,16 @@ class ProgressSyncGate<T>(waitingForRemote: Boolean = false) {
         waitingForRemote = false
         val held = heldValue
         heldValue = null
+        val shown = shownPastOpening
+        shownPastOpening = null
         if (userMoved) {
             return if (held != null) RemoteResolution.Flush(held) else RemoteResolution.Ready
         }
         return if (remote is RemoteProgress.Found && !samePosition(initial, remote.value)) {
             RemoteResolution.Jump(remote.value)
+        } else if (shown != null && remote !is RemoteProgress.Unreachable) {
+            userMoved = true
+            RemoteResolution.Flush(shown)
         } else {
             RemoteResolution.Ready
         }
@@ -98,6 +120,7 @@ class ProgressSyncGate<T>(waitingForRemote: Boolean = false) {
         waitingForRemote = false
         val held = heldValue
         heldValue = null
+        shownPastOpening = null
         return if (userMoved) (held ?: current) else null
     }
 }

@@ -12,6 +12,16 @@ enum class ComicFit {
     ORIGINAL,
 }
 
+/** How many pages a screen shows in paged mode. */
+enum class ComicPages {
+    /** One page a screen (the default). */
+    ONE,
+    /** Two pages side by side, as a printed book lies open. */
+    TWO,
+    /** Two while the screen is wider than it is tall, one otherwise. */
+    AUTO,
+}
+
 /**
  * The comic reader's remembered options as they apply to one book. Each is
  * kept on the device at up to two levels -- for one book, and for every
@@ -23,6 +33,10 @@ data class ComicOptions(
     val fit: ComicFit = ComicFit.SCREEN,
     /** Cut each page's plain white or black border away. */
     val trim: Boolean = false,
+    /** Paged mode: pages a screen shows. */
+    val pages: ComicPages = ComicPages.ONE,
+    /** Two-page screens: the first page shows alone, as printed books open. */
+    val coverAlone: Boolean = true,
     /** Whether these are kept for the book's whole series rather than the book alone. */
     val perSeries: Boolean = false,
 )
@@ -33,8 +47,11 @@ data class ComicOptionLevel(
     val webtoon: Boolean? = null,
     val fit: ComicFit? = null,
     val trim: Boolean? = null,
+    val pages: ComicPages? = null,
+    val coverAlone: Boolean? = null,
 ) {
-    val isEmpty: Boolean get() = rtl == null && webtoon == null && fit == null && trim == null
+    val isEmpty: Boolean
+        get() = rtl == null && webtoon == null && fit == null && trim == null && pages == null && coverAlone == null
 }
 
 /**
@@ -58,5 +75,7 @@ fun resolveComicOptions(book: ComicOptionLevel, series: ComicOptionLevel?): Comi
     webtoon = book.webtoon ?: series?.webtoon ?: false,
     fit = book.fit ?: series?.fit ?: ComicFit.SCREEN,
     trim = book.trim ?: series?.trim ?: false,
+    pages = book.pages ?: series?.pages ?: ComicPages.ONE,
+    coverAlone = book.coverAlone ?: series?.coverAlone ?: true,
     perSeries = series != null && book.isEmpty,
 )

@@ -25,3 +25,13 @@ fun decodeSide(shown: Int, trim: Boolean): Int = if (trim) (shown * TRIM_OVERSAM
 
 /** Makes up for margins of a tenth of the page on either side. */
 private const val TRIM_OVERSAMPLE = 1.25f
+
+/**
+ * Most pixels each page of a pair may have: two pages share one page's
+ * budget, so a screen of two costs no more memory than a screen of one.
+ */
+const val MAX_SPREAD_PAGE_PIXELS = MAX_PAGE_PIXELS / 2
+
+/** As [otherSideLimit], for one page of a pair. */
+fun spreadOtherSideLimit(side: Int, maxSide: Int = MAX_PAGE_SIDE): Int =
+    min(maxSide, MAX_SPREAD_PAGE_PIXELS / side.coerceAtLeast(1)).coerceAtLeast(1)

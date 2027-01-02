@@ -395,12 +395,14 @@ class PageReaderViewModel @Inject constructor(
 
     /**
      * The page on screen is [index]; with two side by side, [first] is the one
-     * before it. Opening the book on either of them is no move of the reader's.
+     * before it. Opening the book is no move of the reader's, but opening on
+     * the first of a pair shows the second too, which is then read up to.
      */
     fun pageChanged(index: Int, first: Int = index) {
         state.update { it.copy(index = index, firstShown = first) }
-        val isUserMove = openedIndex !in first..index
-        if (syncGate.onPositionChanged(index, isUserMove)) saver?.pageChanged(index)
+        val save = if (openedIndex in first until index) syncGate.onShownPastOpening(index)
+        else syncGate.onPositionChanged(index, isUserMove = index != openedIndex)
+        if (save) saver?.pageChanged(index)
     }
 
     // ── Reading sessions: the screen is visible, or it is not ─────────────
@@ -808,6 +810,8 @@ private fun PagedPages(
     LaunchedEffect(jump) {
         val target = jump ?: return@LaunchedEffect
         pager.scrollToPage(spreads.indexOfPage(target))
+        // A jump within the pair on screen turns no page, so the pager reports nothing itself.
+        spreads.getOrNull(pager.currentPage)?.let { vm.pageChanged(it.last, it.first) }
         vm.jumped()
     }
     // Gesture rules follow the current spread alone: the pager stops

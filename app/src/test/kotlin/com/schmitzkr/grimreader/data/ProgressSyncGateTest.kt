@@ -110,4 +110,52 @@ class ProgressSyncGateTest {
         assertTrue(gate.onPositionChanged("cfi-2", isUserMove = false))
         assertEquals("cfi-2", gate.onStopOrExit(current = "cfi-2"))
     }
+
+    @Test
+    fun `a further page on the opening screen is saved, on exit too`() {
+        val gate = ProgressSyncGate<Int>()
+        assertTrue(gate.onShownPastOpening(11))
+        assertEquals(11, gate.onStopOrExit(current = 11))
+    }
+
+    @Test
+    fun `a further page on the opening screen does not stop a jump to the server's position`() {
+        val gate = ProgressSyncGate<Int>(waitingForRemote = true)
+        assertFalse(gate.onShownPastOpening(11))
+        assertFalse(gate.userMoved)
+
+        val res = gate.onRemoteResolved(RemoteProgress.Found(20), initial = 10) { a, b -> a == b }
+        assertEquals(RemoteResolution.Jump(20), res)
+        assertNull(gate.onStopOrExit(current = 20))
+    }
+
+    @Test
+    fun `a further page on the opening screen is saved once the server has nothing newer`() {
+        for (answer in listOf<RemoteProgress<Int>>(RemoteProgress.Found(10), RemoteProgress.None)) {
+            val gate = ProgressSyncGate<Int>(waitingForRemote = true)
+            assertFalse(gate.onShownPastOpening(11))
+            assertEquals(RemoteResolution.Flush(11), gate.onRemoteResolved(answer, initial = 10) { a, b -> a == b })
+            assertEquals(11, gate.onStopOrExit(current = 11))
+        }
+    }
+
+    @Test
+    fun `a further page on the opening screen is not saved when the check fails or the book closes first`() {
+        val failed = ProgressSyncGate<Int>(waitingForRemote = true)
+        failed.onShownPastOpening(11)
+        assertEquals(RemoteResolution.Ready, failed.onRemoteResolved(RemoteProgress.Unreachable, initial = 10) { a, b -> a == b })
+        assertNull(failed.onStopOrExit(current = 11))
+
+        val closed = ProgressSyncGate<Int>(waitingForRemote = true)
+        closed.onShownPastOpening(11)
+        assertNull(closed.onStopOrExit(current = 11))
+    }
+
+    @Test
+    fun `going back to one page while waiting forgets the further page`() {
+        val gate = ProgressSyncGate<Int>(waitingForRemote = true)
+        gate.onShownPastOpening(11)
+        assertFalse(gate.onPositionChanged(10, isUserMove = false))
+        assertEquals(RemoteResolution.Ready, gate.onRemoteResolved(RemoteProgress.Found(10), initial = 10) { a, b -> a == b })
+    }
 }
